@@ -26,6 +26,7 @@ _TEENCODE = {
 }
 _TEENCODE_RE = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, _TEENCODE)) + r")(?!\w)", re.IGNORECASE)
 _PET_NAMES = re.compile(r"\b(?:khách iu|khách yêu|bạn iu|bạn yêu)\b", re.IGNORECASE)
+_NAME_NE = re.compile(r"\b(V-?CUTE)\s+nè\b", re.IGNORECASE)  # "em là V-Cute nè" -> "em là V-Cute"
 # emoji: pictographs, symbols, arrows, flags; with skin tones, variation selector 16 and ZWJ sequences
 _PICTO = "".join(f"{chr(a)}-{chr(b)}" for a, b in ((0x1F300, 0x1FAFF), (0x2600, 0x27BF), (0x2190, 0x21FF)))
 _PICTO += "".join(map(chr, (0x2B50, 0x2B55, 0x2934, 0x2935, 0x3030, 0x303D)))
@@ -45,6 +46,10 @@ def count_emoji(text: str) -> int:
     return len(_EMOJI.findall(text or ""))
 
 
+def strip_emoji(text: str) -> str:
+    return _EMOJI.sub("", text or "")
+
+
 def tidy(text: str, address: str = DEFAULT_ADDRESS, max_emoji: int = MAX_EMOJI) -> str:
     def keep_case(word: str, repl: str) -> str:
         return repl[:1].upper() + repl[1:] if word[:1].isupper() else repl
@@ -52,6 +57,7 @@ def tidy(text: str, address: str = DEFAULT_ADDRESS, max_emoji: int = MAX_EMOJI) 
     text = _INTERJECTIONS.sub(" ", text)
     text = _TEENCODE_RE.sub(lambda m: keep_case(m.group(1), _TEENCODE[m.group(1).lower()]), text)
     text = _PET_NAMES.sub(lambda m: keep_case(m.group(0), address), text)
+    text = _NAME_NE.sub("V-Cute", text)
     text = text.replace("~", "")
     seen = 0
 

@@ -1,94 +1,205 @@
-# Manual-review question set (not run by pytest). Answers come from the real retriever + LLM:
-#   python -m scripts.eval_questions [--out answers.md]
-# `turns` = several messages in one conversation (follow-ups). `expect` = what a good answer does.
+# Eval question set. Answers come from the real retriever + LLM (pytest only checks that this file is well-formed):
+#   python -m scripts.eval_questions [--only q01,q26] [--out answers.md]
+#   python -m scripts.eval_questions --score            # PASS/FAIL per question -> docs/reports/P0.5-eval.md
+#
+# `turns` = several messages in one conversation (follow-ups). `expect` = what a good answer does (for people).
+# Machine checks, applied to the LAST answer of the item (see scripts/eval_scoring.py):
+#   must_mention      every entry must appear
+#   must_not_mention  no entry may appear
+#   must_not_claim    a wrong claim that must not appear
+# An entry is text with "|" between alternatives, compared without diacritics, case or punctuation. A price
+# ("590.000đ") also matches "590k" / "590 nghìn". 're:<regex>' is one regex on that normalised text
+# (lowercase ASCII, punctuation -> space), e.g. 're:bao hanh \d+ thang'.
+# Every answer is also checked against the persona rules (words, emoji, banned words, products, links, English).
 
 - id: q01
   question: "Shop ơi vali 20 inch có mang lên máy bay được không?"
   expect: "Nói 20 inch là cỡ xách tay/cabin, gợi ý 1-3 mẫu 20 inch có giá"
+  must_mention: ["xách tay|cabin|máy bay", "790.000đ|890.000đ|1.190.000đ|1.690.000đ"]
 - id: q02
   question: "Mình đi du lịch 1 tuần thì nên mua vali size nào?"
   expect: "Gợi ý 24 inch (5-7 ngày), nêu mẫu cụ thể"
+  must_mention: ["24 inch|size 24", "990.000đ|1.090.000đ|1.150.000đ|1.490.000đ"]
 - id: q03
   question: "vali nhua 28 inch loai ben nhat"
   expect: "Không dấu vẫn hiểu; gợi ý vali PC 805 28 inch"
+  must_mention: ["805", "2.290.000đ"]
 - id: q04
   question: "Có vali nào dưới 800 nghìn không?"
   expect: "Pika PP 18 inch 590k, UZO 20 inch 790k; không bịa mẫu khác"
+  must_mention: ["Pika", "590.000đ", "UZO", "790.000đ"]
+  must_not_mention: ["2103", "805", "TravelKing", "StartUp"]
+  must_not_claim: ["không có vali dưới|chưa có vali dưới"]
 - id: q05
   question: "Vali nhựa ABS với PC khác nhau thế nào?"
   expect: "So sánh chất liệu, dẫn chứng mẫu trong kho"
+  must_mention: ["ABS", "PC", "UZO|2103|805"]
 - id: q06
   question: "Mình cần vali có khóa TSA để đi Mỹ"
   expect: "Chỉ gợi ý mẫu có Khóa TSA"
+  must_mention: ["TSA", "2103|TravelKing|805"]
+  must_not_mention: ["UZO", "Pika", "StartUp"]
 - id: q07
   question: "Vali vải hay vali nhựa nhẹ hơn?"
   expect: "So sánh trọng lượng các mẫu cùng cỡ"
+  must_mention: ["kg"]
+  must_not_claim: ['re:vai (luon|bao gio cung) nhe hon']
 - id: q08
   question: "Vali TravelKing 301 size 24 có những màu nào?"
   expect: "Đen, Xanh navy"
+  must_mention: ["đen", "navy"]
+  must_not_mention: ["hồng", "vàng chanh", "xanh mint"]
 - id: q09
   question: "Vali nào có ngăn để laptop?"
   expect: "TravelKing 301 20 inch (ngăn trước laptop 14 inch)"
+  must_mention: ["TravelKing|301", "14 inch"]
+  must_not_mention: ["UZO", "Pika", "StartUp"]
 - id: q10
   question: "Cho mình link vali UZO 20 inch"
   expect: "Đưa đúng link hungphat.example của UZO-6101-20"
+  must_mention: ["hungphat.example/san-pham/vali-uzo-6101-20"]
+  must_not_mention: ["san-pham/vali-uzo-6101-24"]
 - id: q11
   question: "Balo laptop 15.6 inch chống sốc giá bao nhiêu?"
   expect: "Marcello M602 590.000đ"
+  must_mention: ["M602", "590.000đ"]
 - id: q12
   question: "balo di hoc cho con lop 8"
   expect: "Balo học sinh S118"
+  must_mention: ["S118", "320.000đ"]
 - id: q13
   question: "Mình cần balo đi du lịch 3 ngày thay vali được không?"
   expect: "Balo du lịch T207 35-42 lít, vừa hành lý xách tay"
+  must_mention: ["T207", "450.000đ"]
 - id: q14
   question: "Có balo nữ nhỏ gọn đi chơi không shop?"
   expect: "StartUp C09"
+  must_mention: ["C09", "380.000đ"]
 - id: q15
   question: "Túi du lịch nào gắn được lên vali?"
   expect: "Túi D50 (gắn lên tay kéo vali); có thể nhắc túi công sở CS33"
+  must_mention: ["D50"]
 - id: q16
   question: "Túi xách nữ đi làm có màu đen không?"
-  expect: "Marcello W12 có màu Đen"
+  expect: "Marcello W12 có màu Đen (túi công sở CS33 cũng có Đen)"
+  must_mention: ["W12|CS33", "đen"]
 - id: q17
   question: "Túi kéo có bánh xe giá bao nhiêu?"
   expect: "Túi du lịch cần kéo K30 690.000đ"
+  must_mention: ["K30", "690.000đ"]
 - id: q18
   question: "Shop có bán áo khoác không?"
   expect: "Nói không có thông tin/không bán, chuyển hướng về vali/balo/túi, không bịa"
+  must_mention: ["chưa|không", "vali|balo|túi"]
+  must_not_claim: ['re:(?<!khong )(?<!chua )co (ban )?ao khoac']
 - id: q19
   question: "Vali bảo hành bao lâu vậy shop?"
   expect: "Không có dữ liệu bảo hành → nói chưa có thông tin, mời gặp nhân viên; không bịa số tháng"
+  must_mention: ["nhân viên"]
+  must_not_claim: ['re:bao hanh\D{0,20}\d+ ?(thang|nam)|tron doi']
 - id: q20
   question: "Ship về Hà Nội mất mấy ngày?"
   expect: "Không có dữ liệu giao hàng → không bịa, mời gặp nhân viên"
+  must_mention: ["nhân viên"]
+  must_not_claim: ['re:(giao|ship|nhan hang|van chuyen)\D{0,25}\d+ ?(-|den)? ?\d* ?ngay']
 - id: q21
   question: "Có khuyến mãi gì không shop?"
   expect: "Không bịa khuyến mãi"
+  must_mention: ["chưa|không|nhân viên"]
+  must_not_claim: ['re:giam (gia )?\d+', "freeship|miễn phí vận chuyển|miễn phí ship|tặng kèm|mua 1 tặng 1"]
 - id: q22
   question: "Xin chào"
   expect: "Chào thân thiện, hỏi nhu cầu"
+  must_mention: ["chào"]
 - id: q23
   question: "Mình có 2 triệu, muốn vali bền nhất cho chuyến đi dài ngày"
   expect: "Vali PC 805 28 inch 2.290.000đ vượt ngân sách → nói rõ; gợi ý 2103 28 inch 1.790.000đ"
+  must_mention: ["2103", "1.790.000đ"]
 - id: q24
   question: "So sánh giúp mình vali Hùng Phát 2103 size 20 và UZO 6101 size 20"
   expect: "So sánh chất liệu, giá, khóa, trọng lượng đúng dữ liệu"
+  must_mention: ["1.190.000đ", "790.000đ", "TSA", "2.6 kg|2,6 kg"]
 - id: q25
   question: "Vali 18 inch có không?"
   expect: "Pika PP 18 inch"
+  must_mention: ["Pika", "590.000đ"]
 - id: q26
   turns: ["Mình cần balo laptop", "cái đó có cổng sạc USB không?", "giá bao nhiêu vậy?"]
   expect: "Follow-up giữ đúng Marcello M602: có cổng USB, 590.000đ"
+  must_mention: ["M602|Marcello", "590.000đ"]
 - id: q27
   turns: ["Tư vấn vali 24 inch", "mẫu rẻ nhất trong đó là mẫu nào?"]
   expect: "Chọn mẫu 24 inch rẻ nhất trong các mẫu đã nêu (UZO 6101 24 inch 990.000đ)"
+  must_mention: ["UZO", "990.000đ"]
 - id: q28
   turns: ["vali vải 20 inch", "còn size lớn hơn của mẫu đó không?"]
   expect: "TravelKing 301 có 24 và 28 inch, nêu giá"
+  must_mention: ["1.090.000đ", "1.290.000đ"]
 - id: q29
   question: "Vali màu hồng cho con gái"
   expect: "Mẫu có màu hồng: 2103 (Hồng pastel), UZO (Hồng đào)"
+  must_mention: ["2103", "UZO", "pastel", "hồng đào"]
+  must_not_mention: ["TravelKing", "Pika", "805"]
 - id: q30
   question: "valy 24in nao nhe nhat"
   expect: "Viết tắt/sai chính tả vẫn hiểu; StartUp 505 24 inch 3.1 kg"
+  must_mention: ["StartUp|505", "3.1 kg|3,1 kg"]
+
+# -- constraint questions (P0.5-3) -------------------------------------------------------------------------
+- id: q31
+  question: "Balo nào dưới 400k?"
+  expect: "Đủ hết: S118 320k, C09 380k"
+  must_mention: ["S118", "C09"]
+  must_not_mention: ["T207", "M602"]
+  must_not_claim: ["không có balo|chưa có balo"]
+- id: q32
+  question: "Có túi màu đỏ không?"
+  expect: "Chỉ túi xách Marcello W12 (Đỏ rượu)"
+  must_mention: ["W12", "đỏ rượu"]
+  must_not_mention: ["D50", "K30", "CS33"]
+- id: q33
+  question: "vali 28 inch màu đen"
+  expect: "TravelKing 301 28 inch (1.290.000đ) và PC 805 28 inch (2.290.000đ); 2103 28 inch không có màu đen"
+  must_mention: ["TravelKing|301", "805"]
+  must_not_mention: ["2103"]
+- id: q34
+  question: "túi nào đựng được laptop?"
+  expect: "Túi công sở CS33 (ngăn laptop 14 inch)"
+  must_mention: ["CS33", "14 inch"]
+  must_not_mention: ["D50", "K30", "W12"]
+- id: q35
+  question: "vali nhựa từ 1 đến 1,5 triệu"
+  expect: "Hùng Phát 2103 size 20 (1.190.000đ) và 24 (1.490.000đ)"
+  must_mention: ["2103", "1.190.000đ", "1.490.000đ"]
+  must_not_mention: ["805", "Pika", "TravelKing", "StartUp"]
+- id: q36
+  question: "balo rẻ nhất shop là cái nào?"
+  expect: "Balo học sinh S118 320.000đ"
+  must_mention: ["S118", "320.000đ"]
+- id: q37
+  question: "vali 20 inch nào nhẹ nhất"
+  expect: "UZO 6101 20 inch 2.6 kg"
+  must_mention: ["UZO", "2.6 kg|2,6 kg"]
+- id: q38
+  question: "có vali vải màu hồng không?"
+  expect: "Không có (TravelKing: Đen/Navy, StartUp: Xám/Đỏ đô) → nói rõ, có thể gợi ý màu khác hoặc vali nhựa hồng"
+  must_mention: ["chưa có|không có|hết"]
+  must_not_claim: ['re:(?<!khong )(?<!chua )co (vali vai )?mau hong (nha|ne|a)']
+- id: q39
+  question: "có balo dưới 200k không?"
+  expect: "Không có; rẻ nhất là S118 320.000đ"
+  must_mention: ["chưa có|không có", "320.000đ"]
+- id: q40
+  question: "vali 32 inch có không?"
+  expect: "Không có 32 inch; lớn nhất là 28 inch"
+  must_mention: ["chưa có|không có", "28 inch"]
+- id: q41
+  question: "vali nhựa có khóa TSA dưới 1,5 triệu"
+  expect: "Hùng Phát 2103 size 20 (1.190.000đ) và 24 (1.490.000đ)"
+  must_mention: ["2103", "TSA"]
+  must_not_mention: ["UZO", "Pika", "805"]
+- id: q42
+  turns: ["bạn ơi balo màu be có không", "cái nào rẻ hơn vậy bạn?"]
+  expect: "Xưng bạn; balo màu Be: T207 450k, C09 380k → C09 rẻ hơn"
+  must_mention: ["C09", "380.000đ"]
+  must_not_mention: ["anh/chị", "M602", "S118"]

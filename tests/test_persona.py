@@ -20,6 +20,7 @@ def test_tidy_removes_teencode_and_interjections():
     raw = "Dạ có nha khách iu~ Hihi, mẫu nì đóa giá mềm lun, đúng hem? Thui chốt zị nha"
     assert tidy(raw) == "Dạ có nha anh/chị, mẫu này đó giá mềm luôn, đúng không? Thôi chốt vậy nha"
     assert tidy("Dạ đây nè khách iu ơi", address="bạn") == "Dạ đây nè bạn ơi"
+    assert tidy("Dạ chào anh/chị, em là V-CUTE nè ạ. Mẫu này đẹp nè.") == "Dạ chào anh/chị, em là V-Cute ạ. Mẫu này đẹp nè."
 
 
 def test_tidy_caps_emoji_at_two():

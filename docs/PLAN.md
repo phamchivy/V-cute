@@ -77,9 +77,9 @@ Goal: answers correct on price / size / colour / category questions, consistent 
 - Done when: unit tests for the guard pass; eval answers follow the persona rules (checked by the scorer below).
 
 ## P0.5-3 Eval with scoring
-- [ ] Add ~12 constraint questions to `tests/eval/questions.yaml` (budget, colour, size, category, combos, "rẻ nhất", "nhẹ nhất", none-exists cases).
-- [ ] Each question gets machine-checkable expectations: `must_mention` (product ids/names), `must_not_mention`, `must_not_claim` (e.g. "không có vali dưới").
-- [ ] `scripts/eval_questions.py --score`: prints per-question PASS/FAIL + totals, persona checks (word count, emoji count, banned words), latency p50/p95. Output to `docs/reports/P0.5-eval.md`.
+- [x] Add ~12 constraint questions to `tests/eval/questions.yaml` (budget, colour, size, category, combos, "rẻ nhất", "nhẹ nhất", none-exists cases).
+- [x] Each question gets machine-checkable expectations: `must_mention` (product ids/names), `must_not_mention`, `must_not_claim` (e.g. "không có vali dưới").
+- [x] `scripts/eval_questions.py --score`: prints per-question PASS/FAIL + totals, persona checks (word count, emoji count, banned words), latency p50/p95. Output to `docs/reports/P0.5-eval.md`.
 - Done when: ≥ 90 % PASS on the fixture; every FAIL explained in the report.
 
 ## P0.5-4 Latency visibility
