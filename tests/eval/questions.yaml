@@ -1,0 +1,94 @@
+# Manual-review question set (not run by pytest). Answers come from the real retriever + LLM:
+#   python -m scripts.eval_questions [--out answers.md]
+# `turns` = several messages in one conversation (follow-ups). `expect` = what a good answer does.
+
+- id: q01
+  question: "Shop ơi vali 20 inch có mang lên máy bay được không?"
+  expect: "Nói 20 inch là cỡ xách tay/cabin, gợi ý 1-3 mẫu 20 inch có giá"
+- id: q02
+  question: "Mình đi du lịch 1 tuần thì nên mua vali size nào?"
+  expect: "Gợi ý 24 inch (5-7 ngày), nêu mẫu cụ thể"
+- id: q03
+  question: "vali nhua 28 inch loai ben nhat"
+  expect: "Không dấu vẫn hiểu; gợi ý vali PC 805 28 inch"
+- id: q04
+  question: "Có vali nào dưới 800 nghìn không?"
+  expect: "Pika PP 18 inch 590k, UZO 20 inch 790k; không bịa mẫu khác"
+- id: q05
+  question: "Vali nhựa ABS với PC khác nhau thế nào?"
+  expect: "So sánh chất liệu, dẫn chứng mẫu trong kho"
+- id: q06
+  question: "Mình cần vali có khóa TSA để đi Mỹ"
+  expect: "Chỉ gợi ý mẫu có Khóa TSA"
+- id: q07
+  question: "Vali vải hay vali nhựa nhẹ hơn?"
+  expect: "So sánh trọng lượng các mẫu cùng cỡ"
+- id: q08
+  question: "Vali TravelKing 301 size 24 có những màu nào?"
+  expect: "Đen, Xanh navy"
+- id: q09
+  question: "Vali nào có ngăn để laptop?"
+  expect: "TravelKing 301 20 inch (ngăn trước laptop 14 inch)"
+- id: q10
+  question: "Cho mình link vali UZO 20 inch"
+  expect: "Đưa đúng link hungphat.example của UZO-6101-20"
+- id: q11
+  question: "Balo laptop 15.6 inch chống sốc giá bao nhiêu?"
+  expect: "Marcello M602 590.000đ"
+- id: q12
+  question: "balo di hoc cho con lop 8"
+  expect: "Balo học sinh S118"
+- id: q13
+  question: "Mình cần balo đi du lịch 3 ngày thay vali được không?"
+  expect: "Balo du lịch T207 35-42 lít, vừa hành lý xách tay"
+- id: q14
+  question: "Có balo nữ nhỏ gọn đi chơi không shop?"
+  expect: "StartUp C09"
+- id: q15
+  question: "Túi du lịch nào gắn được lên vali?"
+  expect: "Túi D50 (gắn lên tay kéo vali); có thể nhắc túi công sở CS33"
+- id: q16
+  question: "Túi xách nữ đi làm có màu đen không?"
+  expect: "Marcello W12 có màu Đen"
+- id: q17
+  question: "Túi kéo có bánh xe giá bao nhiêu?"
+  expect: "Túi du lịch cần kéo K30 690.000đ"
+- id: q18
+  question: "Shop có bán áo khoác không?"
+  expect: "Nói không có thông tin/không bán, chuyển hướng về vali/balo/túi, không bịa"
+- id: q19
+  question: "Vali bảo hành bao lâu vậy shop?"
+  expect: "Không có dữ liệu bảo hành → nói chưa có thông tin, mời gặp nhân viên; không bịa số tháng"
+- id: q20
+  question: "Ship về Hà Nội mất mấy ngày?"
+  expect: "Không có dữ liệu giao hàng → không bịa, mời gặp nhân viên"
+- id: q21
+  question: "Có khuyến mãi gì không shop?"
+  expect: "Không bịa khuyến mãi"
+- id: q22
+  question: "Xin chào"
+  expect: "Chào thân thiện, hỏi nhu cầu"
+- id: q23
+  question: "Mình có 2 triệu, muốn vali bền nhất cho chuyến đi dài ngày"
+  expect: "Vali PC 805 28 inch 2.290.000đ vượt ngân sách → nói rõ; gợi ý 2103 28 inch 1.790.000đ"
+- id: q24
+  question: "So sánh giúp mình vali Hùng Phát 2103 size 20 và UZO 6101 size 20"
+  expect: "So sánh chất liệu, giá, khóa, trọng lượng đúng dữ liệu"
+- id: q25
+  question: "Vali 18 inch có không?"
+  expect: "Pika PP 18 inch"
+- id: q26
+  turns: ["Mình cần balo laptop", "cái đó có cổng sạc USB không?", "giá bao nhiêu vậy?"]
+  expect: "Follow-up giữ đúng Marcello M602: có cổng USB, 590.000đ"
+- id: q27
+  turns: ["Tư vấn vali 24 inch", "mẫu rẻ nhất trong đó là mẫu nào?"]
+  expect: "Chọn mẫu 24 inch rẻ nhất trong các mẫu đã nêu (UZO 6101 24 inch 990.000đ)"
+- id: q28
+  turns: ["vali vải 20 inch", "còn size lớn hơn của mẫu đó không?"]
+  expect: "TravelKing 301 có 24 và 28 inch, nêu giá"
+- id: q29
+  question: "Vali màu hồng cho con gái"
+  expect: "Mẫu có màu hồng: 2103 (Hồng pastel), UZO (Hồng đào)"
+- id: q30
+  question: "valy 24in nao nhe nhat"
+  expect: "Viết tắt/sai chính tả vẫn hiểu; StartUp 505 24 inch 3.1 kg"

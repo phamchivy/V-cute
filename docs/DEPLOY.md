@@ -1,0 +1,164 @@
+# V-cute — deploy guide (P0, one Page, 1-week live test)
+
+Audience: whoever runs the bot on a Linux host with Docker. Everything runs from the repo root.
+
+## 1. What runs
+
+| Service (compose) | Profile | Purpose |
+|---|---|---|
+| `app` | default | gunicorn (1 worker, 8 threads) serving `/webhook`, `/health`, `/ready` on port 8000 |
+| `ingest` | `tools` | one-off job: products → bge-m3 → Chroma index in `./data/chroma` |
+| `tunnel` | `deploy` | cloudflared: public HTTPS hostname → `http://app:8000` |
+| `ollama` | `local` | optional local LLM (`LLM_ACTIVE=local`) |
+
+The image holds code only. Volumes (bind mounts):
+
+| Host path | In container | Mode | Content |
+|---|---|---|---|
+| `./models/bge-m3` | `/app/models/bge-m3` | read-only | BAAI/bge-m3 files (`config.json`, `pytorch_model.bin`, tokenizer, ...) ~2.3 GB |
+| `./data` | `/app/data` | read-write | Chroma index (`data/chroma`) |
+| `./state` | `/app/state` | read-write | `state.db` (SQLite WAL: history, bot on/off, pauses, processed mids) |
+| `$INGEST_INPUT_DIR` | `/app/input` | read-only, ingest only | product file (`$INGEST_INPUT_FILE`) |
+
+Host needs: Docker + compose v2, ~10 GB disk for the image (CUDA torch wheels), ~4 GB RAM for the app
+(bge-m3 ≈ 2.6 GB), network to the LLM gateway, outbound HTTPS to `graph.facebook.com` and Cloudflare.
+
+## 2. Environment variables (`.env`, start from `.env.example`)
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `FB_PAGE_ACCESS_TOKEN` | yes | Page access token (Meta app → Messenger → Access tokens) |
+| `FB_APP_SECRET` | yes | App secret; every webhook POST is checked against it (403 otherwise) |
+| `FB_VERIFY_TOKEN` | yes | any random string; the same value goes into the Meta webhook form |
+| `FB_APP_ID` | recommended | our app id; second signal to recognise the bot's own echoes |
+| `FB_GRAPH_API_URL`, `FB_GRAPH_API_VERSION` | no | default `https://graph.facebook.com`, `v19.0` |
+| `GLM_BASE_URL` | yes (glm) | OpenAI-compatible base **including `/v1`** |
+| `GLM_API_KEY` | yes (glm) | gateway key |
+| `GLM_MODEL` | no | overrides `llm.providers.glm.model` in `config/models.yaml` |
+| `LLM_ACTIVE` | no | `glm` or `local`; default `llm.active` in `config/models.yaml` |
+| `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | local only | e.g. `http://ollama:11434` |
+| `HANDOFF_PAUSE_MINUTES` | no | pause after "gặp nhân viên" or an admin reply (default 60) |
+| `LOG_LEVEL`, `LOG_HASH_SALT` | no | logs are JSON; sender ids are hashed with the salt — set a random salt |
+| `APP_IMAGE`, `APP_TAG` | yes | image name and tag; **use a unique tag per release** (git sha) for rollback |
+| `APP_PORT` | no | host port (default 8000) |
+| `APP_UID`, `APP_GID` | yes | uid/gid owning `./data` and `./state` on the host (`id -u`, `id -g`) |
+| `BASE_IMAGE`, `PIP_INDEX_URL`, `PIP_TRUSTED_HOST` | build | company mirrors, e.g. `harbor.vht.vn/proxy-cache/library/python:3.10-slim`, Nexus `.../repository/pypl/simple` |
+| `INGEST_INPUT_DIR`, `INGEST_INPUT_FILE` | ingest | folder + file name of the product data |
+| `CLOUDFLARE_TUNNEL_TOKEN` | deploy | token of the Cloudflare tunnel |
+
+Model/retrieval knobs (`top_k`, history turns, LLM timeout/retries, temperature) are in `config/models.yaml`
+(baked into the image; change → rebuild). Never put URLs or keys there.
+
+## 3. First deployment
+
+```sh
+git checkout <release-tag-or-sha>
+cp .env.example .env && chmod 600 .env       # fill in the values above
+mkdir -p data state models                   # must be writable by APP_UID:APP_GID
+# copy bge-m3 into ./models/bge-m3 (e.g. unzip bge-m3.zip -d models/)
+
+export APP_TAG=$(git rev-parse --short HEAD)   # or set it in .env
+docker compose build app                       # uses BASE_IMAGE / PIP_INDEX_URL from .env
+docker compose --profile tools run --rm ingest # prints {"msg": "ingest done", "indexed": N, ...}
+docker compose up -d app
+curl -s localhost:8000/health                  # {"status":"ok"}
+curl -s localhost:8000/ready                   # 200 {"status":"ready","checks":{...}} after ~30-60 s
+```
+
+If port 8000 is taken on the host, set `APP_PORT` (e.g. 8010) and use that port in the curl lines; the tunnel still
+talks to `app:8000` inside the compose network.
+
+`/ready` stays 503 until: index opened and non-empty, bge-m3 loaded (~20 s), LLM gateway reachable (cached 60 s),
+SQLite usable. The `checks` object says which one is missing.
+
+### Product data
+
+Ingest reads `/app/input/$INGEST_INPUT_FILE`: a JSON list in the `Product` format of
+`app/data/schema.py` (see `tests/fixtures/sample_products.json`), or the crawler output
+(`all_products_*.json` / `products_summary_*.csv` from `python -m pipelines.crawl.run_crawler`).
+The default points at the **mock** fixture — replace it with real data before going live.
+
+**After every re-ingest restart the app** (`docker compose restart app`): ingest recreates the collection and the
+running app keeps a handle to the old one.
+
+## 4. Public HTTPS (Cloudflare tunnel)
+
+1. Cloudflare Zero Trust → Networks → Tunnels → create a tunnel (type cloudflared) → copy the token into
+   `CLOUDFLARE_TUNNEL_TOKEN`.
+2. Public hostname of the tunnel, e.g. `vcute.<domain>` → service `http://app:8000`.
+3. `docker compose --profile deploy up -d` (starts `app` and `tunnel`; tunnel waits for app health).
+4. `curl -s https://vcute.<domain>/health`.
+
+## 5. Facebook / Meta setup
+
+1. Meta app (type Business) with the **Messenger** product; link the Page; generate the Page access token
+   → `FB_PAGE_ACCESS_TOKEN`. App settings → Basic: App ID → `FB_APP_ID`, App secret → `FB_APP_SECRET`.
+2. Messenger → Webhooks: Callback URL `https://vcute.<domain>/webhook`, Verify token = `FB_VERIFY_TOKEN`
+   → "Verify and save" (the app answers the `hub.challenge`).
+3. Subscribe the Page to the fields **`messages`, `messaging_postbacks`, `message_echoes`**.
+   `message_echoes` is required for the admin handoff.
+4. Permissions: `pages_messaging` (and `pages_manage_metadata` for subscribing). In **Development mode only app
+   admins/developers/testers** can talk to the bot; real customers need the app in **Live mode** with
+   `pages_messaging` approved (App Review). Plan this before the live week.
+5. Optional: Get Started button / greeting via the Messenger Profile API with payload `GET_STARTED`
+   (the bot answers with a welcome and quick replies).
+6. **Turn off Page automations** (Meta Business Suite → Inbox → Automations: instant reply, away message,
+   FAQ, other inbox apps). Their messages arrive as echoes without our tag and **pause the bot** for that customer.
+
+## 6. Operating the handoff
+
+- Customer types "gặp nhân viên" (or the quick reply) → bot replies once and stays silent for that customer for
+  `HANDOFF_PAUSE_MINUTES`. "dừng bot" turns it off for that customer until "bật bot".
+- Any staff reply from Page Inbox pauses the bot for that customer for `HANDOFF_PAUSE_MINUTES` (each reply restarts
+  the timer). Staff can hand back early by sending `#bot on` (the customer sees that message).
+- Customer messages during a pause are stored and visible to the bot later as history.
+
+## 7. Logs and data
+
+- `docker compose logs -f app` — one JSON object per line. Per event: `mid`, `sender` (hashed), `kind`, `outcome`
+  (`answered`, `fallback`, `paused`, `command_handoff`, `admin_pause`, ...), `latency_ms`, `llm_provider`,
+  `product_ids`. Secrets and message texts are not logged.
+- Backup the state DB while running: `sqlite3 state/state.db ".backup state/backup-$(date +%F).db"`.
+  Without the `sqlite3` CLI: `docker compose exec app python -c "import sqlite3; sqlite3.connect('/app/state/state.db').backup(sqlite3.connect('/app/state/backup.db'))"`.
+- Processed message ids are kept for dedup; history is kept forever in P0 (delete `state.db` to reset everything).
+
+## 8. Update and rollback
+
+```sh
+git checkout <new-sha>; export APP_TAG=$(git rev-parse --short HEAD)
+docker compose build app && docker compose up -d app       # SIGTERM → gunicorn drains queued events (≤ 25 s)
+# rollback: point APP_TAG at the previous tag (image still on the host) and recreate
+APP_TAG=<previous-tag> docker compose up -d app
+```
+
+- Keep at least the previous image (`docker image ls vcute-app`); do not reuse tags or rely on `latest`.
+- If the release changed the index format or embedding model, also re-run `ingest` with the image you roll back to,
+  then `docker compose restart app`.
+- `state.db` schema is append-only in P0 (tables created if missing), so rollback needs no DB step.
+
+## 9. Local check without Facebook
+
+```sh
+# terminal 1: app pointed at the mock Send API
+FB_GRAPH_API_URL=http://127.0.0.1:8099 gunicorn -c gunicorn.conf.py "app.main:create_app()"
+#   (container: set FB_GRAPH_API_URL=http://host.docker.internal:8099 in .env and `docker compose up -d app`)
+# terminal 2
+python -m scripts.simulate_chat                          # interactive
+python -m scripts.simulate_chat --script scripts/demo_chat.txt
+python -m scripts.eval_questions --out /tmp/eval.md      # answers to tests/eval/questions.yaml
+```
+
+**Before going live, remove `FB_GRAPH_API_URL` from `.env`** (or set it to `https://graph.facebook.com`) and
+recreate the app: with the mock URL the bot answers into the void and customers see nothing.
+
+## 10. Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| Meta "callback URL could not be validated" | tunnel up? `FB_VERIFY_TOKEN` identical? `curl "https://host/webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=1"` must print `1` |
+| Webhook POSTs get 403 | wrong `FB_APP_SECRET` (logs: `webhook signature rejected`) |
+| `/ready` 503, `index:false` | run ingest; restart app; model dimension mismatch is logged at warm-up |
+| `/ready` 503, `llm:false` | `GLM_BASE_URL` must end with `/v1`; key; gateway reachable from the container |
+| Bot silent for one customer | paused (`outcome: paused` in logs) — staff replied, customer asked for staff, or a Page automation; send `#bot on` |
+| Answers are "hệ thống đang bận" | LLM errors/timeouts (`llm failed, sending fallback` in logs) |
+| `PermissionError` on `/app/state` | `APP_UID/APP_GID` do not own `./state` / `./data` |

@@ -38,9 +38,9 @@ If blocked (missing info, failing infra), write the blocker under the task and s
 - Done when: `docker compose build` (with Harbor/Nexus args) + `run --rm ingest` + `up app` → `/ready` 200; fake webhook POST to container works.
 
 ## P0-6 Local E2E & deploy notes
-- [ ] Script `scripts/simulate_chat.py`: interactive CLI that sends signed fake webhook events to the running app and prints what would be sent (mock Send API sink).
-- [ ] ~30 Vietnamese test questions in `tests/eval/questions.yaml` + script printing answers for manual review.
-- [ ] `docs/DEPLOY.md`: env vars, volumes, ingest, tunnel, Facebook webhook subscription (messages, messaging_postbacks, message_echoes), rollback by image tag.
+- [x] Script `scripts/simulate_chat.py`: interactive CLI that sends signed fake webhook events to the running app and prints what would be sent (mock Send API sink).
+- [x] ~30 Vietnamese test questions in `tests/eval/questions.yaml` + script printing answers for manual review.
+- [x] `docs/DEPLOY.md`: env vars, volumes, ingest, tunnel, Facebook webhook subscription (messages, messaging_postbacks, message_echoes), rollback by image tag.
 - Done when: simulate_chat works for a 5-turn conversation incl. handoff; DEPLOY.md complete.
 
 ## P1 (not now)

@@ -1,0 +1,14 @@
+# 5 customer turns incl. handoff and resume. Run against a running app:
+#   python -m scripts.simulate_chat --script scripts/demo_chat.txt
+Chào shop, mình cần vali đi máy bay xách tay có khóa TSA, tầm 1 triệu rưỡi
+/expect reply
+cái đó có màu gì vậy shop?
+/expect reply
+Cho mình gặp nhân viên
+/expect reply
+vali 28 inch cùng dòng giá bao nhiêu?
+/expect silence
+/admin Dạ em là nhân viên shop, em kiểm tra kho rồi báo chị ngay ạ
+/admin #bot on
+vali 28 inch cùng dòng giá bao nhiêu?
+/expect reply
