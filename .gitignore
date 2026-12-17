@@ -1,0 +1,13 @@
+# Ignore crawl data directories
+
+crawl_data/hungphat_data_4/
+crawl_data/crawler_env/
+
+rag_env/
+data/
+log_files/
+
+__pycache__/
+*.pyc
+
+facebook_bot/config/facebook_credentials.env
