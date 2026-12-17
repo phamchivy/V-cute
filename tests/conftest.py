@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import hashlib
+import math
+import re
+from pathlib import Path
+from typing import Sequence
+
+import pytest
+from unidecode import unidecode
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+class FakeEmbedder:
+    """Deterministic bag-of-words hashing embedder (no model download, ~ms per call).
+
+    Tokens are lower-cased and stripped of diacritics, so lexical overlap drives similarity.
+    """
+
+    name = "fake-hash-embedder"
+
+    def __init__(self, dim: int = 512):
+        self._dim = dim
+        self.loaded = True
+        self.calls = 0
+
+    @property
+    def dim(self) -> int:
+        return self._dim
+
+    def load(self) -> None:
+        pass
+
+    def encode(self, texts: Sequence[str]) -> list[list[float]]:
+        self.calls += 1
+        out = []
+        for text in texts:
+            vec = [0.0] * self._dim
+            for tok in re.findall(r"[a-z0-9]+", unidecode(text).lower()):
+                h = int(hashlib.md5(tok.encode()).hexdigest(), 16)
+                vec[h % self._dim] += 1.0
+            norm = math.sqrt(sum(v * v for v in vec)) or 1.0
+            out.append([v / norm for v in vec])
+        return out
+
+
+@pytest.fixture
+def fake_embedder() -> FakeEmbedder:
+    return FakeEmbedder()
+
+
+@pytest.fixture
+def products_path() -> Path:
+    return FIXTURES / "sample_products.json"
+
+
+@pytest.fixture
+def products(products_path):
+    from app.data.schema import load_products
+
+    return load_products(products_path)
+
+
+@pytest.fixture
+def chroma_index(tmp_path, products, fake_embedder):
+    """Chroma index built from the fixture with the fake embedder. Returns (path, collection name)."""
+    from pipelines.ingest import build_index
+
+    path = tmp_path / "chroma"
+    build_index(products, fake_embedder, path, "test_products")
+    return path, "test_products"

@@ -1,25 +1,34 @@
-# 📝 File: rag_pipeline/config/models.yaml
-embedding:
-  model_name: "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-  model_kwargs:
-    device: "cpu"  # or "cuda" if available
-  encode_kwargs:
-    normalize_embeddings: true
-    batch_size: 32
+# Model / provider / retrieval knobs.
+# URLs and API keys never go here: they come from env (.env), see .env.example.
 
 llm:
-  model_name: "llama3:8b"
-  temperature: 0.7
-  max_tokens: 1000
-  top_p: 0.9
+  active: glm              # glm | local   (env LLM_ACTIVE overrides)
+  timeout_s: 30            # per attempt
+  retries: 1               # extra attempts on timeout, connection error, 429, 5xx
+  providers:
+    glm:                   # OpenAI-compatible gateway: GLM_BASE_URL, GLM_API_KEY
+      type: openai_compat
+      model: glm-4.7-cc    # env GLM_MODEL overrides
+      temperature: 0.5
+      max_tokens: 1500
+      extra_body:
+        # The gateway thinks by default and may spend the whole budget on reasoning (content=null).
+        chat_template_kwargs:
+          enable_thinking: false
+    local:                 # Ollama HTTP API: OLLAMA_BASE_URL
+      type: ollama
+      model: llama3:8b     # env OLLAMA_MODEL overrides
+      temperature: 0.5
+      max_tokens: 800
 
-chunking:
-  chunk_size: 512
-  chunk_overlap: 50
-  min_chunk_size: 100
-  separators: ["\n\n", "\n", ".", "!", "?", ","]
+embedding:                 # model files: EMBEDDING_MODEL_PATH (BAAI/bge-m3, 1024-dim)
+  batch_size: 16
+  max_seq_length: 512
+  normalize: true
 
-vectorstore:
-  collection_name: "hungphat_products"
-  distance_metric: "cosine"
-  persist_directory: "./data/vectorstore/chroma_db"
+retrieval:
+  collection: hungphat_products
+  top_k: 4
+
+conversation:
+  history_turns: 5         # last N user+assistant turns sent to the LLM

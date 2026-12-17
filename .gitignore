@@ -1,13 +1,20 @@
-# Ignore crawl data directories
-
-crawl_data/hungphat_data_4/
-crawl_data/crawler_env/
-
-rag_env/
-data/
-log_files/
-
+# Python
 __pycache__/
 *.pyc
+.pytest_cache/
+.venv/
 
-facebook_bot/config/facebook_credentials.env
+# Secrets
+.env
+
+# Volumes (never in git or in the image)
+/models/
+/data/
+/state/
+
+# Crawler output / local envs
+pipelines/crawl/data/
+pipelines/crawl/crawler_env/
+pipelines/crawl/hungphat_data_*/
+log_files/
+*.log

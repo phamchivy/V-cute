@@ -4,12 +4,13 @@ Work top to bottom. One branch + commit per task. Tick only when its "Done when"
 If blocked (missing info, failing infra), write the blocker under the task and stop.
 
 ## P0-1 Skeleton & cleanup
-- [ ] Create `.venv`; new `requirements.txt` (flask, gunicorn, requests, openai, pydantic-settings, pyyaml, python-dotenv, sentence-transformers, torch, chromadb, numpy, pandas, unidecode, regex) and `requirements-dev.txt` (pytest, responses). Drop llama-index, faiss-cpu, ollama SDK, duplicate transformers pin. Freeze to `requirements.lock.txt`.
-- [ ] Create `app/` layout per CLAUDE.md; move existing code in (git mv where possible); remove `sys.path` hacks; `app/config.py` with pydantic-settings; `.env.example`.
-- [ ] Move `crawl_data/` → `pipelines/crawl/`; merge scripts 01–03 into `pipelines/ingest.py`.
-- [ ] Remove `server/ngrok_setup.py`, subprocess orchestration in `scripts/05_*`, LlamaIndex builder.
-- [ ] `app/data/schema.py` Product model; generate `tests/fixtures/sample_products.json` (~20 realistic Hùng Phát-style items: vali nhựa/vải 20/24/28 inch, balo, túi; fields: id, name, category, size, material, color list, price, features, url).
+- [x] Create `.venv`; new `requirements.txt` (flask, gunicorn, requests, openai, pydantic-settings, pyyaml, python-dotenv, sentence-transformers, torch, chromadb, numpy, pandas, unidecode, regex) and `requirements-dev.txt` (pytest, responses). Drop llama-index, faiss-cpu, ollama SDK, duplicate transformers pin. Freeze to `requirements.lock.txt`.
+- [x] Create `app/` layout per CLAUDE.md; move existing code in (git mv where possible); remove `sys.path` hacks; `app/config.py` with pydantic-settings; `.env.example`.
+- [x] Move `crawl_data/` → `pipelines/crawl/`; merge scripts 01–03 into `pipelines/ingest.py`.
+- [x] Remove `server/ngrok_setup.py`, subprocess orchestration in `scripts/05_*`, LlamaIndex builder.
+- [x] `app/data/schema.py` Product model; generate `tests/fixtures/sample_products.json` (~20 realistic Hùng Phát-style items: vali nhựa/vải 20/24/28 inch, balo, túi; fields: id, name, category, size, material, color list, price, features, url).
 - Done when: `python -m pipelines.ingest` builds the index from the fixture with bge-m3; `pytest -q` runs.
+- Note: `openai` was left out of `requirements.txt` on purpose: the GLM client uses `requests` (see `docs/IMPLEMENTATION_PLAN.md` §1, report `docs/reports/P0-1.md`).
 
 ## P0-2 LLM layer
 - [ ] `llm/base.py`, `openai_compat.py` (GLM), `ollama.py` (HTTP), `factory.py`; providers in `config/models.yaml`.
