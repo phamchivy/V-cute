@@ -19,7 +19,7 @@ _HR = re.compile(r"^\s*([-*_]\s*){3,}$", re.MULTILINE)
 
 
 class ResponseFormatter:
-    def __init__(self, fallback: str = "Dạ shop chưa trả lời được câu này, bạn hỏi lại giúp shop nha."):
+    def __init__(self, fallback: str = "Dạ em chưa trả lời được câu này, anh/chị hỏi lại giúp em nha."):
         self.fallback = fallback
 
     def format(self, text: str) -> str:

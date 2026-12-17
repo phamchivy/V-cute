@@ -27,6 +27,7 @@ from app.rag.query_parser import QueryConstraints, merge, parse, parse_conversat
     # size
     ("vali 20 inch", {"category": "vali", "size_inch": 20}),
     ("valy 24in nao nhe nhat", {"category": "vali", "size_inch": 24, "sort": "weight_asc"}),
+    ("vậy cái nào nhẹ hơn bạn", {"sort": "weight_asc"}),
     ("size 28", {"size_inch": 28}),
     ('vali 18" có không', {"category": "vali", "size_inch": 18}),
     ("cỡ 24", {"size_inch": 24}),

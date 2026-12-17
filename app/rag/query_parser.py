@@ -293,7 +293,7 @@ def _price(t: str) -> tuple[Optional[int], Optional[int]]:
 
 
 def _sort(t: str) -> Optional[str]:
-    if re.search(r"\bnhe nhat\b", t):
+    if re.search(r"\bnhe nhat\b|\bnao\b.*\bnhe hon\b", t):  # "cái nào nhẹ hơn", not "vải hay nhựa nhẹ hơn"
         return "weight_asc"
     if re.search(r"\b(?:dat|mac|xin|cao cap) nhat\b", t):
         return "price_desc"
@@ -347,3 +347,14 @@ def parse_conversation(question: str, previous_user_turns: Sequence[str] = (), d
             break
         constraints = merge(constraints, earlier)
     return constraints
+
+
+def price_amounts(text: str) -> list[int]:
+    """Every price written in `text`, in VND ("790k", "1tr2", "1.190.000đ", "2 triệu")."""
+    t = fold(text)
+    amounts = [v for _, _, v in _amounts(t)]
+    m = _SHARED_UNIT_RANGE_RE.search(t)
+    if m:  # "1-2 triệu": the first number has no unit of its own
+        unit = 1_000_000 if m.group(3) in ("trieu", "tr", "cu") else 1000
+        amounts.append(int(_to_number(m.group(1)) * unit))
+    return amounts

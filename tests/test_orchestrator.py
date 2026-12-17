@@ -27,12 +27,17 @@ class FakeLLM(LLMClient):
     def __init__(self):
         self.calls = []
         self.fail = False
+        self.script = []  # forced answers, used first
 
     def chat(self, messages):
         self.calls.append(messages)
         if self.fail:
             raise LLMError("fake", "timeout")
-        user = messages[-1]["content"]
+        if self.script:
+            return self.script.pop(0)
+        # the latest prompt with a product block (a guard retry ends with a correction note instead)
+        user = next((m["content"] for m in reversed(messages) if m["role"] == "user" and "Tên sản phẩm" in m["content"]),
+                    messages[-1]["content"])
         names = re.findall(r"Tên sản phẩm: (.+)", user)
         prices = re.findall(r"Giá: ([^;\n]+)", user)
         if not names:
@@ -224,3 +229,29 @@ def test_default_retriever_is_filtered(settings, fake_embedder):
     services = build_services(settings, embedder=fake_embedder, llm=FakeLLM())
     assert isinstance(services.retriever, FilteredRetriever)
     services.shutdown()
+
+
+def test_guard_regenerates_an_invented_price(bot):
+    bot.llm.script = ["Dạ vali UZO 6101 size 20 inch giá 750.000đ ạ."]  # then the normal grounded fake answer
+    reply = bot.say("vali 20 inch màu vàng chanh")[0]
+    assert "790.000đ" in reply and "750.000đ" not in reply
+    assert len(bot.llm.calls) == 2
+    assert "giá 750.000đ không có trong danh sách sản phẩm" in bot.llm.calls[-1][-1]["content"]
+
+
+def test_guard_falls_back_to_the_template(bot):
+    bot.llm.script = ["Dạ giá 750.000đ ạ.", "Dạ sure, giá 760.000đ ạ."]
+    answer = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch màu vàng chanh")
+    assert answer.text.split("\n") == [
+        "Dạ em gửi anh/chị các mẫu phù hợp ạ:",
+        "• Vali nhựa UZO 6101 size 20 inch – 790.000đ",
+        "Anh/chị muốn em tư vấn kỹ mẫu nào ạ?",
+    ]
+    assert answer.log_fields()["guard"] == "template" and answer.log_fields()["guard_problems"] == ["price"]
+
+
+def test_answer_is_tidied_and_addresses_the_customer_like_they_do(bot):
+    bot.llm.script = ["Dạ có nha khách iu~ hihi mẫu nì giá 790.000đ đó 💕💕💕"]
+    reply = bot.say("bạn ơi vali 20 inch màu vàng chanh có không")[0]
+    assert reply == "Dạ có nha bạn mẫu này giá 790.000đ đó 💕💕"
+    assert "Xưng hô: em – bạn." in bot.llm.calls[-1][-1]["content"]

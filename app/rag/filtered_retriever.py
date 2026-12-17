@@ -214,7 +214,11 @@ class FilteredRetriever(Retriever):
                 name=group[0].product.name if single else group[0].family_name,
                 score=float(max(sims[i] for i in members)),
                 document=group_document(group),
-                metadata={"family": group[0].family, "category": group[0].category},
+                metadata={
+                    "family": group[0].family,
+                    "category": group[0].category,
+                    "variants": [{"id": i.product.id, "name": i.product.name, "price": i.price} for i in group],
+                },
                 variant_ids=tuple(item.product.id for item in group),
             ))
         return SearchResult(

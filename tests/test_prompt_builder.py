@@ -7,7 +7,8 @@ def test_build_messages_with_history_and_products():
     products = [RetrievedProduct(id="HP-2103-20", name="Vali A", score=0.9, document="Tên sản phẩm: Vali A\nGiá: 1.190.000đ")]
     history = [("user", "vali 20 inch"), ("assistant", "Dạ có Vali A"), ("staff", "Em là nhân viên ạ")]
     msgs = pb.build("cái đó giá bao nhiêu?", products, history)
-    assert msgs[0]["role"] == "system" and "V-CUTE" in msgs[0]["content"]
+    assert msgs[0]["role"] == "system" and "V-Cute" in msgs[0]["content"]
+    assert "Xưng hô: em – anh/chị." in msgs[-1]["content"]
     assert [m["role"] for m in msgs[1:4]] == ["user", "assistant", "assistant"]
     assert msgs[1]["content"] == "vali 20 inch"
     assert msgs[3]["content"] == f"{STAFF_PREFIX} Em là nhân viên ạ"  # staff labelled, not impersonated

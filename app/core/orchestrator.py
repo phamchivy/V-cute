@@ -14,33 +14,35 @@ from app.core.commands import Command, parse_admin_command, parse_command
 from app.core.state_store import StateStore
 from app.llm.base import LLMClient, LLMError
 from app.logging_setup import hash_sender
+from app.rag.answer_guard import AnswerGuard, correction_note, safe_answer
+from app.rag.persona import address_form, tidy
 from app.rag.prompt_builder import PromptBuilder, search_note
 from app.rag.query_parser import parse_conversation
 from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
 
 log = logging.getLogger(__name__)
 
-# Customer-facing texts (emoji allowed here, never in logs)
+# Customer-facing texts (emoji allowed here, never in logs). Persona: V-Cute says "em", the customer is "anh/chị".
 FALLBACK_TEXT = (
-    "Dạ hệ thống tư vấn đang bận một chút ạ 🥺 Bạn nhắn lại giúp shop sau ít phút nha, "
+    "Dạ hệ thống tư vấn đang bận một chút ạ. Anh/chị nhắn lại giúp em sau ít phút nha, "
     'hoặc nhắn "gặp nhân viên" để nhân viên hỗ trợ trực tiếp ạ.'
 )
 HANDOFF_TEXT = (
-    "Dạ shop đã báo nhân viên rồi ạ, bạn chờ một chút nhân viên sẽ trả lời bạn ngay nha 💁‍♀️ "
-    '(Muốn chat lại với V-CUTE thì bạn nhắn "bật bot" nhé.)'
+    "Dạ em đã báo nhân viên rồi ạ, anh/chị chờ một chút nhân viên sẽ trả lời ngay nha. "
+    '(Muốn chat lại với V-Cute thì anh/chị nhắn "bật bot" ạ.)'
 )
 BOT_OFF_TEXT = (
-    "Dạ V-CUTE đã tạm nghỉ trong cuộc trò chuyện này ạ, nhân viên shop sẽ trả lời bạn. "
-    'Khi cần V-CUTE tư vấn lại, bạn nhắn "bật bot" nha.'
+    "Dạ V-Cute tạm nghỉ trong cuộc trò chuyện này ạ, nhân viên shop sẽ trả lời anh/chị. "
+    'Khi cần em tư vấn lại, anh/chị nhắn "bật bot" nha.'
 )
-BOT_ON_TEXT = "Dạ V-CUTE quay lại rồi đây ạ 🥰 Bạn cần tư vấn vali, balo hay túi xách nào nè?"
+BOT_ON_TEXT = "Dạ V-Cute quay lại rồi đây ạ 🥰 Anh/chị cần em tư vấn vali, balo hay túi xách nào ạ?"
 ATTACHMENT_TEXT = (
-    "Dạ shop nhận được hình/tệp của bạn rồi ạ. Hiện V-CUTE chỉ đọc được tin nhắn chữ thôi, bạn mô tả giúp shop "
-    'sản phẩm bạn cần nha (ví dụ: "vali nhựa 24 inch dưới 1,5 triệu").'
+    "Dạ em nhận được hình/tệp của anh/chị rồi ạ. Hiện em chỉ đọc được tin nhắn chữ thôi, anh/chị mô tả giúp em "
+    'sản phẩm cần tìm nha (ví dụ: "vali nhựa 24 inch dưới 1,5 triệu").'
 )
 WELCOME_TEXT = (
-    "Dạ chào bạn, mình là V-CUTE của Hùng Phát nè 🧳 Mình tư vấn vali, balo, túi xách cho bạn. "
-    "Bạn đang tìm sản phẩm gì ạ?"
+    "Dạ em chào anh/chị, em là V-Cute của Hùng Phát ạ 🧳 Em tư vấn vali, balo, túi xách. "
+    "Anh/chị đang tìm sản phẩm gì ạ?"
 )
 QUICK_REPLIES = [
     {"content_type": "text", "title": "Vali 20 inch", "payload": "VALI_20"},
@@ -64,6 +66,9 @@ class Answer:
     products: list[RetrievedProduct] = field(default_factory=list)
     ok: bool = True  # False = fallback text was used
     search: Optional[SearchResult] = None
+    guard: str = "ok"  # ok | regenerated | template
+    problems: list[str] = field(default_factory=list)  # guard findings on the first answer: price | size | english
+    raw: str = ""  # first model output, before formatting (eval diagnostics)
 
     @property
     def product_ids(self) -> list[str]:
@@ -75,6 +80,8 @@ class Answer:
             fields["filters"] = self.search.constraints.as_dict()
             if self.search.relaxed:
                 fields["relaxed"] = list(self.search.relaxed)
+        if self.guard != "ok":
+            fields.update(guard=self.guard, guard_problems=self.problems)
         return fields
 
 
@@ -89,6 +96,7 @@ class Orchestrator:
         prompts: PromptBuilder,
         formatter: Optional[ResponseFormatter] = None,
         *,
+        guard: Optional[AnswerGuard] = None,
         history_turns: int = 5,
         top_k: int = 4,
         clock: Callable[[], float] = time.time,
@@ -100,6 +108,7 @@ class Orchestrator:
         self.llm = llm
         self.prompts = prompts
         self.formatter = formatter or ResponseFormatter()
+        self.guard = guard or AnswerGuard()
         self.history_turns = history_turns
         self.top_k = top_k
         self._clock = clock
@@ -194,13 +203,32 @@ class Orchestrator:
         except Exception:
             log.exception("retrieval failed")
             return Answer(FALLBACK_TEXT, ok=False)
-        messages = self.prompts.build(question, result.products, history, note=search_note(result))
+        customer_texts = [*previous_users, question]
+        address = address_form(customer_texts)
+        messages = self.prompts.build(question, result.products, history, note=search_note(result), address=address)
         try:
             raw = self.llm.chat(messages)
         except LLMError as exc:
             log.warning("llm failed, sending fallback", extra={"llm_provider": exc.provider, "error": exc.kind})
             return Answer(FALLBACK_TEXT, result.products, ok=False, search=result)
-        return Answer(self.formatter.format(raw), result.products, search=result)
+
+        text = tidy(self.formatter.format(raw), address)
+        report = self.guard.check(text, result.products, customer_texts)
+        answer = Answer(text, result.products, search=result, raw=raw)
+        if report.ok:
+            return answer
+        # one more try with the problems spelled out, then a templated answer from the context only
+        answer.problems = report.kinds
+        retry = [*messages, {"role": "assistant", "content": raw}, {"role": "user", "content": correction_note(report)}]
+        try:
+            second = tidy(self.formatter.format(self.llm.chat(retry)), address)
+        except LLMError:
+            second = ""
+        if second and self.guard.check(second, result.products, customer_texts).ok:
+            answer.text, answer.guard = second, "regenerated"
+        else:
+            answer.text, answer.guard = safe_answer(result.products, address, result), "template"
+        return answer
 
     # -- helpers ---------------------------------------------------------------------------------
     def _bot_active(self, customer: str) -> bool:

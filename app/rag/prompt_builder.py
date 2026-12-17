@@ -11,7 +11,7 @@ from app.rag.retriever import RetrievedProduct, SearchResult
 SECTION = "[PRODUCT_RECOMMENDATION]"
 NO_PRODUCTS = "(Không tìm thấy sản phẩm nào khớp trong kho dữ liệu của shop.)"
 ROLE_MAP = {"user": "user", "assistant": "assistant", "staff": "assistant"}
-STAFF_PREFIX = "[Tin nhắn do nhân viên shop gửi, không phải V-CUTE]"
+STAFF_PREFIX = "[Tin nhắn do nhân viên shop gửi, không phải V-Cute]"
 
 
 def _load_section(text: str, section: str) -> str:
@@ -75,6 +75,7 @@ class PromptBuilder:
         products: Sequence[RetrievedProduct],
         history: Sequence[tuple[str, str]] = (),
         note: str = "",
+        address: str = "anh/chị",
     ) -> list[Message]:
         messages: list[Message] = [{"role": "system", "content": self.system_prompt}]
         for role, text in history:
@@ -86,6 +87,7 @@ class PromptBuilder:
             system_prompt="",  # older templates had this placeholder; the system prompt now has its own message
             retrieved_products=self.format_products(products, note),
             user_question=question,
+            address=address,
         ).strip()
         messages.append({"role": "user", "content": user})
         return messages

@@ -67,13 +67,13 @@ Goal: answers correct on price / size / colour / category questions, consistent 
 - Done when: eval q04 lists Pika 18" 590k and UZO 20" 790k; q29 lists 2103 (Hồng pastel) and UZO (Hồng đào); q06 lists only TSA products.
 
 ## P0.5-2 V-Cute persona + output guard
-- [ ] Rewrite `config/prompts/system_prompt.txt`: V-Cute is a friendly, cute **female shop assistant** of Hùng Phát.
+- [x] Rewrite `config/prompts/system_prompt.txt`: V-Cute is a friendly, cute **female shop assistant** of Hùng Phát.
   - Self: "em". Customer: "anh/chị" by default; switch to "bạn" only if the customer uses it. Never "khách iu", "bố mẹ", "V-CUTE nè" in every message.
   - Warm, soft, easy to read: may use "ạ", "nha", "nè", "dạ". No teencode ("zị", "nì", "hem", "thui", "lun", "đóa"), no "hihi" spam, max 2 emoji per message, no English words.
   - ≤ 120 words, max 3 products, each: name – price – 2-3 key points; one link at most; end with one short question.
   - Only facts from context; never claim "all / none / cheapest" unless the context says the list is complete for that filter.
-- [ ] `max_tokens` lowered to fit ~120 words; keep thinking off.
-- [ ] `app/rag/answer_guard.py`: every price (đ / k / triệu) and size in the answer must exist in the context products; also flag ASCII English words outside product names. On violation: regenerate once with a correction note; if still bad, send the safe templated answer (product list from context).
+- [x] `max_tokens` lowered to fit ~120 words; keep thinking off.
+- [x] `app/rag/answer_guard.py`: every price (đ / k / triệu) and size in the answer must exist in the context products; also flag ASCII English words outside product names. On violation: regenerate once with a correction note; if still bad, send the safe templated answer (product list from context).
 - Done when: unit tests for the guard pass; eval answers follow the persona rules (checked by the scorer below).
 
 ## P0.5-3 Eval with scoring

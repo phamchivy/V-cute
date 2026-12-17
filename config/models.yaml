@@ -10,7 +10,7 @@ llm:
       type: openai_compat
       model: glm-4.7-cc    # env GLM_MODEL overrides
       temperature: 0.5
-      max_tokens: 1500
+      max_tokens: 450      # answers are <= 120 words (system prompt); room for Vietnamese tokens + emoji
       extra_body:
         # The gateway thinks by default and may spend the whole budget on reasoning (content=null).
         chat_template_kwargs:
@@ -19,7 +19,7 @@ llm:
       type: ollama
       model: llama3:8b     # env OLLAMA_MODEL overrides
       temperature: 0.5
-      max_tokens: 800
+      max_tokens: 450
 
 embedding:                 # model files: EMBEDDING_MODEL_PATH (BAAI/bge-m3, 1024-dim)
   batch_size: 16
