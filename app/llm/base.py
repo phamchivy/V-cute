@@ -1,0 +1,81 @@
+"""LLM interface, typed errors and the shared HTTP call with timeout + retry."""
+from __future__ import annotations
+
+import logging
+import time
+from abc import ABC, abstractmethod
+from typing import Any, Callable, Optional
+
+import requests
+
+log = logging.getLogger(__name__)
+
+Message = dict[str, str]  # {"role": "system"|"user"|"assistant", "content": "..."}
+
+RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+
+
+class LLMError(Exception):
+    """Any provider failure. The orchestrator turns it into a polite fallback message."""
+
+    def __init__(self, provider: str, kind: str, detail: str = ""):
+        self.provider = provider
+        self.kind = kind
+        self.detail = detail
+        super().__init__(f"{provider}: {kind}" + (f" ({detail})" if detail else ""))
+
+
+class LLMTimeout(LLMError):
+    pass
+
+
+class LLMClient(ABC):
+    name: str
+    model: str
+
+    @abstractmethod
+    def chat(self, messages: list[Message]) -> str:
+        """Return the assistant text, or raise LLMError."""
+
+    @abstractmethod
+    def ping(self) -> bool:
+        """Cheap reachability check (no generation)."""
+
+
+def request_json(
+    session: requests.Session,
+    method: str,
+    url: str,
+    *,
+    provider: str,
+    timeout: float,
+    retries: int,
+    json: Optional[dict[str, Any]] = None,
+    headers: Optional[dict[str, str]] = None,
+    sleep: Callable[[float], None] = time.sleep,
+    backoff_s: float = 1.0,
+) -> dict[str, Any]:
+    """HTTP call with `retries` extra attempts on timeout, connection error, 429 and 5xx."""
+    attempts = retries + 1
+    err: LLMError = LLMError(provider, "unknown")
+    for attempt in range(1, attempts + 1):
+        try:
+            resp = session.request(method, url, json=json, headers=headers, timeout=timeout)
+        except requests.Timeout:
+            err = LLMTimeout(provider, "timeout", f"no answer within {timeout:g}s")
+        except requests.ConnectionError as exc:
+            err = LLMError(provider, "connection", type(exc).__name__)
+        else:
+            if resp.status_code in RETRY_STATUS:
+                err = LLMError(provider, f"http_{resp.status_code}", resp.text[:200])
+            elif resp.status_code >= 400:
+                raise LLMError(provider, f"http_{resp.status_code}", resp.text[:200])
+            else:
+                try:
+                    return resp.json()
+                except ValueError as exc:
+                    raise LLMError(provider, "bad_response", "body is not JSON") from exc
+        if attempt < attempts:
+            log.warning("llm call failed, retrying", extra={"llm_provider": provider, "error": err.kind, "attempt": attempt})
+            sleep(backoff_s * attempt)
+    raise err

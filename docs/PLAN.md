@@ -13,8 +13,8 @@ If blocked (missing info, failing infra), write the blocker under the task and s
 - Note: `openai` was left out of `requirements.txt` on purpose: the GLM client uses `requests` (see `docs/IMPLEMENTATION_PLAN.md` §1, report `docs/reports/P0-1.md`).
 
 ## P0-2 LLM layer
-- [ ] `llm/base.py`, `openai_compat.py` (GLM), `ollama.py` (HTTP), `factory.py`; providers in `config/models.yaml`.
-- [ ] Timeout + retry once; typed error → orchestrator fallback message.
+- [x] `llm/base.py`, `openai_compat.py` (GLM), `ollama.py` (HTTP), `factory.py`; providers in `config/models.yaml`.
+- [x] Timeout + retry once; typed error → orchestrator fallback message.
 - Done when: test with mocked HTTP passes; a manual smoke call to GLM returns Vietnamese text.
 
 ## P0-3 Webhook & state
