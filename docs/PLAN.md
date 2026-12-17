@@ -25,10 +25,10 @@ If blocked (missing info, failing infra), write the blocker under the task and s
 - Done when: tests cover all fixtures with Send API mocked (`responses`); duplicate mid produces exactly one send.
 
 ## P0-4 Conversation, commands, handoff
-- [ ] `orchestrator.py`: command check → paused/disabled check → RAG (history last 4–6 turns) → format → send → persist.
-- [ ] `commands.py`: "gặp nhân viên", "dừng bot", "bật bot" (tolerant to no-diacritics/case); admin `#bot on`.
-- [ ] Echo handling: admin reply pauses sender for `HANDOFF_PAUSE_MINUTES`.
-- [ ] `rag/retriever.py` interface + `chroma_retriever.py`; `prompt_builder.py` uses existing system prompt/templates.
+- [x] `orchestrator.py`: command check → paused/disabled check → RAG (history last 4–6 turns) → format → send → persist.
+- [x] `commands.py`: "gặp nhân viên", "dừng bot", "bật bot" (tolerant to no-diacritics/case); admin `#bot on`.
+- [x] Echo handling: admin reply pauses sender for `HANDOFF_PAUSE_MINUTES`.
+- [x] `rag/retriever.py` interface + `chroma_retriever.py`; `prompt_builder.py` uses existing system prompt/templates.
 - Done when: end-to-end test (fake payload → mocked Send API) shows a product-grounded answer; follow-up question uses history; pause/resume flows pass.
 
 ## P0-5 Packaging & ops

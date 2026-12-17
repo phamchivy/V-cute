@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -9,15 +10,17 @@ from app.channels.messenger.client import MessengerClient
 from app.channels.messenger.events import IncomingEvent
 from app.config import Settings
 from app.core.dispatcher import SenderDispatcher
+from app.core.orchestrator import Orchestrator
 from app.core.state_store import StateStore
+from app.llm.base import LLMClient
+from app.llm.factory import build_llm
+from app.rag.chroma_retriever import ChromaRetriever
+from app.rag.prompt_builder import PromptBuilder
+from app.rag.retriever import Retriever
 
 log = logging.getLogger(__name__)
 
 Handler = Callable[[IncomingEvent], None]
-
-
-def _log_only_handler(event: IncomingEvent) -> None:
-    log.info("event received (no handler wired)", extra={"kind": event.kind, "mid": event.mid})
 
 
 @dataclass
@@ -25,13 +28,32 @@ class Services:
     settings: Settings
     store: StateStore
     client: MessengerClient
-    handler: Handler = _log_only_handler
+    retriever: Optional[Retriever] = None
+    llm: Optional[LLMClient] = None
+    orchestrator: Optional[Orchestrator] = None
+    handler: Optional[Handler] = None
     dispatcher: SenderDispatcher = field(init=False)
     extras: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        # late-bound so the handler can be replaced after construction (tests, wiring)
+        if self.handler is None:
+            self.handler = self.orchestrator.handle if self.orchestrator else _log_only_handler
+        # late-bound so the handler can be replaced after construction (tests)
         self.dispatcher = SenderDispatcher(lambda ev: self.handler(ev), max_workers=self.settings.worker_threads)
+
+    def warmup(self) -> None:
+        """Load the embedding model and open the index (slow: ~20 s for bge-m3)."""
+        if self.retriever is None:
+            return
+        try:
+            self.retriever.warmup()
+        except Exception:
+            log.exception("warmup failed; /ready stays 503")
+
+    def start_warmup(self) -> threading.Thread:
+        thread = threading.Thread(target=self.warmup, name="vcute-warmup", daemon=True)
+        thread.start()
+        return thread
 
     def shutdown(self, timeout: float = 30.0) -> None:
         log.info("draining event queue", extra={"pending": self.dispatcher.pending})
@@ -39,10 +61,39 @@ class Services:
         self.store.close()
 
 
-def build_services(settings: Settings, handler: Optional[Handler] = None) -> Services:
+def _log_only_handler(event: IncomingEvent) -> None:
+    log.info("event received (no handler wired)", extra={"kind": event.kind, "mid": event.mid})
+
+
+def build_services(
+    settings: Settings,
+    handler: Optional[Handler] = None,
+    *,
+    retriever: Optional[Retriever] = None,
+    llm: Optional[LLMClient] = None,
+    embedder: Any = None,
+) -> Services:
+    models = settings.models
     store = StateStore(settings.state_db_path)
     client = MessengerClient(settings.fb_page_access_token, settings.graph_messages_url)
-    services = Services(settings=settings, store=store, client=client)
-    if handler is not None:
-        services.handler = handler
-    return services
+    if retriever is None:
+        if embedder is None:
+            from app.rag.embedder import Embedder
+
+            emb_cfg = models.get("embedding", {})
+            embedder = Embedder(
+                settings.embedding_model_path,
+                device=settings.embedding_device,
+                batch_size=emb_cfg.get("batch_size", 16),
+                max_seq_length=emb_cfg.get("max_seq_length", 512),
+                normalize=emb_cfg.get("normalize", True),
+            )
+        retriever = ChromaRetriever(settings.chroma_path, models["retrieval"]["collection"], embedder)
+    llm = llm or build_llm(settings, models)
+    orchestrator = Orchestrator(
+        settings, store, client, retriever, llm, PromptBuilder(settings.prompts_dir),
+        history_turns=models.get("conversation", {}).get("history_turns", 5),
+        top_k=models["retrieval"].get("top_k", 4),
+    )
+    return Services(settings=settings, store=store, client=client, retriever=retriever, llm=llm,
+                    orchestrator=orchestrator, handler=handler)

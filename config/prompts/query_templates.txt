@@ -1,11 +1,15 @@
 [PRODUCT_RECOMMENDATION]
 
-{system_prompt}
-
 Dưới đây là một số thông tin về các sản phẩm có thể liên quan đến câu hỏi của khách hàng:
 
 {retrieved_products}
 
 Câu hỏi của khách hàng: {user_question}
+
+Lưu ý khi trả lời:
+- Chỉ dùng thông tin sản phẩm ở trên (tên, giá, kích thước, chất liệu, màu, tính năng, link). Không bịa thêm sản phẩm, giá hay khuyến mãi.
+- Nếu khách hỏi tiếp về "cái đó", "mẫu này", "mẫu thứ 2"... thì dựa vào cuộc trò chuyện trước để biết khách đang nói về sản phẩm nào.
+- Nếu không có sản phẩm phù hợp, nói thật là shop chưa có thông tin đó và mời khách nhắn "gặp nhân viên".
+- Trả lời ngắn gọn (dưới 150 từ), dễ đọc trên Messenger, không dùng bảng.
 
 Trả lời một cách dễ hiểu, thân thiện và chính xác nha:

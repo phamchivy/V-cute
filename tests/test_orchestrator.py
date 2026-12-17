@@ -1,0 +1,198 @@
+"""End-to-end: signed webhook payload -> Flask -> dispatcher -> orchestrator -> (fake LLM) -> mocked Send API."""
+import itertools
+import json
+import re
+
+import pytest
+import responses
+
+from app.core import orchestrator as orch
+from app.llm.base import LLMClient, LLMError
+from app.main import create_app
+from app.rag.chroma_retriever import ChromaRetriever
+from app.services import build_services
+from tests.conftest import CUSTOMER, PAGE, SEND_URL, post_event
+
+ADMIN_INBOX_APP_ID = 263902037430900
+_mids = itertools.count(1)
+
+
+class FakeLLM(LLMClient):
+    """Answers with the first product found in the prompt, like a grounded model would."""
+
+    name = "fake"
+    model = "fake-1"
+
+    def __init__(self):
+        self.calls = []
+        self.fail = False
+
+    def chat(self, messages):
+        self.calls.append(messages)
+        if self.fail:
+            raise LLMError("fake", "timeout")
+        user = messages[-1]["content"]
+        names = re.findall(r"Tên sản phẩm: (.+)", user)
+        prices = re.findall(r"Giá: (.+)", user)
+        if not names:
+            return "Dạ shop chưa có thông tin sản phẩm này ạ."
+        return f"Dạ shop gợi ý **{names[0]}** giá {prices[0]} nha 😊"
+
+    def ping(self):
+        return True
+
+
+def text_event(text, sender=CUSTOMER, payload=None):
+    msg = {"mid": f"m_{next(_mids)}", "text": text}
+    if payload:
+        msg["quick_reply"] = {"payload": payload}
+    return {"object": "page", "entry": [{"id": PAGE, "time": 1, "messaging": [
+        {"sender": {"id": sender}, "recipient": {"id": PAGE}, "timestamp": 1, "message": msg}]}]}
+
+
+def postback_event(payload, title=""):
+    return {"object": "page", "entry": [{"id": PAGE, "time": 1, "messaging": [
+        {"sender": {"id": CUSTOMER}, "recipient": {"id": PAGE}, "timestamp": 1,
+         "postback": {"mid": f"m_{next(_mids)}", "title": title, "payload": payload}}]}]}
+
+
+def echo_event(text, app_id=ADMIN_INBOX_APP_ID, metadata=None):
+    msg = {"mid": f"m_{next(_mids)}", "is_echo": True, "app_id": app_id, "text": text}
+    if metadata:
+        msg["metadata"] = metadata
+    return {"object": "page", "entry": [{"id": PAGE, "time": 1, "messaging": [
+        {"sender": {"id": PAGE}, "recipient": {"id": CUSTOMER}, "timestamp": 1, "message": msg}]}]}
+
+
+class Bot:
+    def __init__(self, client, services, llm, rsps):
+        self.client, self.services, self.llm, self.rsps = client, services, llm, rsps
+        self._seen = 0
+
+    def send(self, body):
+        assert post_event(self.client, body).status_code == 200
+        assert self.services.dispatcher.wait_idle(10)
+        bodies = [json.loads(c.request.body) for c in self.rsps.calls]
+        new = [b for b in bodies[self._seen:]]
+        self._seen = len(bodies)
+        return [b["message"] for b in new if "message" in b], [b["sender_action"] for b in new if "sender_action" in b]
+
+    def say(self, text, **kw):
+        messages, _ = self.send(text_event(text, **kw))
+        return [m["text"] for m in messages]
+
+
+@pytest.fixture
+def bot(settings, chroma_index, fake_embedder):
+    path, name = chroma_index
+    llm = FakeLLM()
+    services = build_services(settings, retriever=ChromaRetriever(path, name, fake_embedder), llm=llm)
+    services.warmup()
+    assert services.retriever.is_ready()
+    app = create_app(settings, services, warmup=False)
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        rsps.post(SEND_URL, json={"message_id": "mid.x"})
+        yield Bot(app.test_client(), services, llm, rsps)
+    services.shutdown()
+
+
+def test_product_grounded_answer(bot):
+    messages, actions = bot.send(text_event("Shop ơi tư vấn vali nhựa 20 inch có khóa TSA"))
+    assert actions == ["typing_on"]
+    (reply,) = [m["text"] for m in messages]
+    assert reply.startswith("Dạ shop gợi ý Vali nhựa") and "20 inch" in reply and "đ" in reply
+    assert "**" not in reply  # formatted for Messenger
+    prompt = bot.llm.calls[0][-1]["content"]
+    assert "Tên sản phẩm: Vali nhựa" in prompt and "Khóa TSA" in prompt
+    assert bot.services.store.recent_history(CUSTOMER, 5) == [
+        ("user", "Shop ơi tư vấn vali nhựa 20 inch có khóa TSA"), ("assistant", reply)]
+
+
+def test_follow_up_uses_history(bot):
+    first = bot.say("Mình cần balo laptop 15.6 inch")[0]
+    assert "Balo laptop Marcello M602" in first
+    bot.say("cái đó có màu gì?")
+    msgs = bot.llm.calls[-1]
+    assert [m["role"] for m in msgs] == ["system", "user", "assistant", "user"]
+    assert msgs[1]["content"] == "Mình cần balo laptop 15.6 inch"
+    assert msgs[2]["content"] == first
+    # retrieval used the previous turn: the balo is still in the context for "cái đó"
+    assert "Balo laptop Marcello M602" in msgs[3]["content"]
+
+
+def test_history_limited_to_configured_turns(bot):
+    for i in range(8):
+        bot.say(f"vali {20 + i} inch")
+    msgs = bot.llm.calls[-1]
+    assert len(msgs) == 1 + 2 * bot.services.orchestrator.history_turns + 1
+
+
+def test_customer_handoff_then_bot_on(bot):
+    assert bot.say("Cho mình gặp nhân viên với") == [orch.HANDOFF_TEXT]
+    calls_before = len(bot.llm.calls)
+    assert bot.say("vali 24 inch giá bao nhiêu?") == []  # paused: staff answers
+    assert len(bot.llm.calls) == calls_before
+    assert bot.say("bat bot") == [orch.BOT_ON_TEXT]
+    reply = bot.say("vali 24 inch giá bao nhiêu?")
+    assert len(reply) == 1 and "24 inch" in reply[0]
+
+
+def test_quick_reply_handoff_payload(bot):
+    assert bot.say("Gặp nhân viên", payload="HANDOFF") == [orch.HANDOFF_TEXT]
+    assert bot.services.store.get_sender(CUSTOMER).paused_until is not None
+
+
+def test_bot_off_and_on(bot):
+    assert bot.say("dừng bot") == [orch.BOT_OFF_TEXT]
+    assert bot.services.store.get_sender(CUSTOMER).bot_enabled is False
+    assert bot.say("balo du lịch") == []
+    assert bot.say("Bật bot") == [orch.BOT_ON_TEXT]
+    assert len(bot.say("balo du lịch")) == 1
+
+
+def test_admin_echo_pauses_and_hash_bot_on_resumes(bot):
+    messages, _ = bot.send(echo_event("Dạ em là nhân viên, em hỗ trợ chị ạ"))
+    assert messages == []
+    state = bot.services.store.get_sender(CUSTOMER)
+    assert state.paused_until is not None
+    assert bot.say("vali 28 inch") == []  # bot stays quiet while staff handles it
+    bot.send(echo_event("#bot on"))
+    assert bot.services.store.get_sender(CUSTOMER).paused_until is None
+    assert len(bot.say("vali 28 inch")) == 1
+    # staff message is part of the history the LLM sees
+    assert any(m["content"] == "Dạ em là nhân viên, em hỗ trợ chị ạ" for m in bot.llm.calls[-1])
+
+
+def test_own_echo_does_not_pause(bot):
+    bot.send(echo_event("Dạ shop gợi ý...", app_id=1000000000000001, metadata="vcute_bot"))
+    bot.send(echo_event("Dạ shop gợi ý...", app_id=999, metadata="vcute_bot"))
+    assert bot.services.store.get_sender(CUSTOMER).paused_until is None
+    assert len(bot.say("túi xách nữ")) == 1
+
+
+def test_llm_failure_sends_fallback(bot):
+    bot.llm.fail = True
+    assert bot.say("vali 20 inch") == [orch.FALLBACK_TEXT]
+
+
+def test_attachment_and_postbacks(bot):
+    body = text_event("x")
+    del body["entry"][0]["messaging"][0]["message"]["text"]
+    body["entry"][0]["messaging"][0]["message"]["attachments"] = [{"type": "image", "payload": {"url": "https://x/y.jpg"}}]
+    messages, _ = bot.send(body)
+    assert [m["text"] for m in messages] == [orch.ATTACHMENT_TEXT]
+
+    messages, _ = bot.send(postback_event("GET_STARTED", "Bắt đầu"))
+    assert messages[0]["text"] == orch.WELCOME_TEXT
+    assert [q["payload"] for q in messages[0]["quick_replies"]][-1] == "HANDOFF"
+
+    messages, _ = bot.send(postback_event("BALO_LAPTOP", "Balo laptop"))
+    assert "Balo laptop" in messages[0]["text"]
+    assert bot.llm.calls[-1][-1]["content"].count("Tư vấn giúp mình balo laptop") == 1
+
+
+def test_send_failure_is_logged_not_raised(bot):
+    bot.rsps.replace(responses.POST, SEND_URL, status=400, json={"error": {"message": "bad"}})
+    assert len(bot.say("vali 20 inch")) == 1  # one attempt (4xx is not retried), rejected, no crash
+    hist = bot.services.store.recent_history(CUSTOMER, 5)
+    assert hist == [("user", "vali 20 inch")]  # undelivered answer not stored

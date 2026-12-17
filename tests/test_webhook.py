@@ -23,7 +23,7 @@ def wired(settings):
             services.client.send_text(ev.customer_id, f"echo:{ev.kind}:{ev.payload or ev.text}")
 
     services.handler = handler
-    app = create_app(settings, services)
+    app = create_app(settings, services, warmup=False)
     yield app.test_client(), services, seen
     services.shutdown()
 
@@ -105,7 +105,7 @@ def test_bad_signature_rejected(wired):
 def test_missing_app_secret_rejects_everything(settings):
     settings.fb_app_secret = ""
     services = build_services(settings)
-    client = create_app(settings, services).test_client()
+    client = create_app(settings, services, warmup=False).test_client()
     r = post_event(client, load_payload("text.json"), signature="sha256=")
     assert r.status_code == 403
     services.shutdown()
@@ -114,7 +114,7 @@ def test_missing_app_secret_rejects_everything(settings):
 def test_ack_does_not_wait_for_processing(settings):
     release = threading.Event()
     services = build_services(settings, handler=lambda ev: release.wait(5))
-    client = create_app(settings, services).test_client()
+    client = create_app(settings, services, warmup=False).test_client()
     t0 = time.monotonic()
     r = post_event(client, load_payload("text.json"))
     elapsed = time.monotonic() - t0
