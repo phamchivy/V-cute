@@ -43,6 +43,7 @@ Host needs: Docker + compose v2, ~10 GB disk for the image (CUDA torch wheels), 
 | `APP_PORT` | no | host port (default 8000) |
 | `APP_UID`, `APP_GID` | yes | uid/gid owning `./data` and `./state` on the host (`id -u`, `id -g`) |
 | `BASE_IMAGE`, `PIP_INDEX_URL`, `PIP_TRUSTED_HOST` | build | company mirrors, e.g. `harbor.vht.vn/proxy-cache/library/python:3.10-slim`, Nexus `.../repository/pypl/simple` |
+| `TORCH_INDEX_URL`, `TORCH_TRUSTED_HOST` | build | empty = CUDA torch from `PIP_INDEX_URL`; `https://download.pytorch.org/whl/cpu` = CPU-only image (see "CUDA or CPU image") |
 | `INGEST_INPUT_DIR`, `INGEST_INPUT_FILE` | ingest | folder + file name of the product data |
 | `CLOUDFLARE_TUNNEL_TOKEN` | deploy | token of the Cloudflare tunnel |
 
@@ -58,7 +59,7 @@ mkdir -p data state models                   # must be writable by APP_UID:APP_G
 # copy bge-m3 into ./models/bge-m3 (e.g. unzip bge-m3.zip -d models/)
 
 export APP_TAG=$(git rev-parse --short HEAD)   # or set it in .env
-docker compose build app                       # uses BASE_IMAGE / PIP_INDEX_URL from .env
+docker compose build app                       # uses BASE_IMAGE / PIP_INDEX_URL / TORCH_INDEX_URL from .env
 docker compose --profile tools run --rm ingest # prints {"msg": "ingest done", "indexed": N, ...}
 docker compose up -d app
 curl -s localhost:8000/health                  # {"status":"ok"}
@@ -70,6 +71,33 @@ talks to `app:8000` inside the compose network.
 
 `/ready` stays 503 until: index opened and non-empty, bge-m3 loaded (~20 s), LLM gateway reachable (cached 60 s),
 SQLite usable. The `checks` object says which one is missing.
+
+### CUDA or CPU image
+
+torch is installed from `requirements-torch.txt` before the rest of the lock, so the same lock serves two builds:
+
+| Build | How | torch | Use when |
+| --- | --- | --- | --- |
+| CUDA (default) | `TORCH_INDEX_URL` empty | `2.14.1` from `PIP_INDEX_URL` with its nvidia-* / cuda-* libraries | the container gets a GPU, or only the company PyPI mirror is reachable |
+| CPU | `TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu` | `2.14.1+cpu`, no CUDA libraries | no GPU (the default `docker-compose.yml` gives none: bge-m3 runs on CPU either way) |
+
+```sh
+# CUDA (default): nothing to set
+docker compose build app
+# CPU: in .env, or on the command line
+TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu docker compose build app
+# a plain-http mirror of that index also needs TORCH_TRUSTED_HOST=<mirror-host>
+docker compose run --rm --no-deps app python -c "import torch; print(torch.__version__, torch.version.cuda)"
+```
+
+- The CUDA image is about 6.5 GB on disk (dev server, `docker image ls`). Its CUDA libraries are unused unless a GPU is passed to the container
+  (`deploy.resources.reservations.devices` in compose, plus the NVIDIA container toolkit on the host).
+- The company Nexus has no PyPI-format proxy of the CPU index: `raw-pytorch` serves the index page, but its wheel
+  links point to `download-r2.pytorch.org`, which is blocked here. A CPU build therefore needs Internet access, or a
+  Nexus `pypi (proxy)` repository for `https://download.pytorch.org/whl/cpu` (ask the Nexus admins). It was not
+  built on the dev server for that reason.
+- Changing the torch version: edit `requirements-torch.txt` (and the dev venv). The lock never contains torch,
+  triton, networkx, `nvidia-*` or `cuda-*` (see the regenerate command in `requirements.txt`).
 
 ### Product data
 
@@ -146,6 +174,23 @@ APP_TAG=<previous-tag> docker compose up -d app
   `schema_version`. A release that raises it (P0.5: version 2) needs `ingest` before the new app becomes ready: the
   app refuses an older index (`/ready` 503 with `index:false`, log `index schema v1 < v2; re-run ...`).
 
+### Release export (hand-off)
+
+```sh
+scripts/export_release.sh [OUT_DIR]      # default ../vcute-release; needs a clean tree (commit first)
+```
+
+Writes, for the checked-out branch:
+
+| File | Content |
+| --- | --- |
+| `vcute-<branch>-<sha>.tar.gz` | `git archive` of HEAD: tracked files only (no `.venv`, `models/`, `data/`, `state/`, `.env`; the script refuses if any of them is in git) |
+| `vcute-<branch>.bundle` | `git bundle` of the branch, full history: `git clone -b <branch> vcute-<branch>.bundle vcute` |
+| `RELEASE.txt` | branch, commit, restore steps, last 30 commits |
+| `SHA256SUMS` | `sha256sum -c SHA256SUMS` after copying |
+
+The receiving side still needs `models/bge-m3`, the product data and a filled `.env` (sections 2–3).
+
 ## 9. Local check without Facebook
 
 ```sh
@@ -172,3 +217,4 @@ recreate the app: with the mock URL the bot answers into the void and customers 
 | Bot silent for one customer | paused (`outcome: paused` in logs) — staff replied, customer asked for staff, or a Page automation; send `#bot on` |
 | Answers are "hệ thống đang bận" | LLM errors/timeouts (`llm failed, sending fallback` in logs) |
 | `PermissionError` on `/app/state` | `APP_UID/APP_GID` do not own `./state` / `./data` |
+| CPU build fails on torch (no matching version, or download errors from `download-r2.pytorch.org`) | the CPU index is not reachable from this network: build the CUDA default, or point `TORCH_INDEX_URL` at a PyPI-format proxy of `https://download.pytorch.org/whl/cpu` |

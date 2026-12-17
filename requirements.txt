@@ -1,6 +1,7 @@
-# Runtime dependencies (ranges). Exact versions: requirements.lock.txt
-# Regenerate the lock after changing this file:
-#   pip install -r requirements.txt && pip freeze --exclude-editable > requirements.lock.txt
+# Runtime dependencies (ranges). Exact versions: requirements.lock.txt, plus requirements-torch.txt for torch.
+# Regenerate the lock after changing this file (torch and its CUDA packages stay out of the lock):
+#   pip install -r requirements.txt \
+#     && pip freeze --exclude-editable | grep -vE "^(torch|triton|networkx|nvidia-|cuda-)" > requirements.lock.txt
 flask>=3.0,<4
 gunicorn>=22
 requests>=2.31
@@ -9,7 +10,7 @@ pydantic-settings>=2.2
 pyyaml>=6.0
 python-dotenv>=1.0
 sentence-transformers>=3.0
-# torch>=2.6 is required by transformers to load bge-m3's pytorch_model.bin
+# torch>=2.6 is required by transformers to load bge-m3's pytorch_model.bin (pinned in requirements-torch.txt)
 torch>=2.6
 chromadb>=0.5
 numpy

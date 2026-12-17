@@ -87,10 +87,14 @@ Goal: answers correct on price / size / colour / category questions, consistent 
 - [x] Summarise p50/p95 per stage in the eval report.
 
 ## P0.5-5 Packaging & hand-off
-- [ ] Dockerfile: `ARG TORCH_INDEX_URL` (empty = default index). When set, install `torch` from it first, then the rest. Move torch out of the main lock into `requirements-torch.txt`. Document both CUDA (default) and CPU builds in `docs/DEPLOY.md`.
-- [ ] `scripts/export_release.sh`: `git archive` + `git bundle create` of the branch into `WP/vcute-release/` (no `.venv`, `models/`, `data/`, `state/`, `.env`).
-- [ ] Clean the dev server: stop the container, delete `state/state.db` and the old image `vcute-app:p0-5`.
+- [x] Dockerfile: `ARG TORCH_INDEX_URL` (empty = default index). When set, install `torch` from it first, then the rest. Move torch out of the main lock into `requirements-torch.txt`. Document both CUDA (default) and CPU builds in `docs/DEPLOY.md`.
+- [x] `scripts/export_release.sh`: `git archive` + `git bundle create` of the branch into `WP/vcute-release/` (no `.venv`, `models/`, `data/`, `state/`, `.env`).
+- [x] Clean the dev server: stop the container, delete `state/state.db` and the old image `vcute-app:p0-5`.
 
 ## P0.5-6 Real data (only when real crawled data is in WP)
 - [ ] Ingest the real data; fix `load_products` mapping for any field the crawler produces differently; tests for the mapping.
 - [ ] Re-run the scored eval on real data (questions that reference fixture-only products are skipped or rewritten).
+- **Skipped (2026-12-17): WP has no real crawled data.** It holds time-series datasets (ETTh/ETTm, electricity, traffic,
+  weather, solar_AL), zips of forecasting-model code, `models/` (bge-m3) and `V-cute-ollama-ngrok.zip`, whose
+  98 files are crawler code and config only (no JSON/CSV output). Do this task once a crawl output (e.g.
+  `hungphat_data_*.json`) is put in WP.

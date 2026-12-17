@@ -5,12 +5,19 @@
 #     --build-arg PIP_INDEX_URL=http://<nexus>/repository/pypl/simple --build-arg PIP_TRUSTED_HOST=<nexus-host> \
 #     -t vcute-app:<tag> .
 #
+# torch comes from requirements-torch.txt, installed first:
+#   TORCH_INDEX_URL empty (default)  -> from PIP_INDEX_URL: CUDA build (torch + nvidia-* libraries)
+#   TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu -> CPU-only torch, much smaller image
+#   (TORCH_TRUSTED_HOST for a plain-http mirror of that index)
+#
 # Python minor version must match the dev venv that produced requirements.lock.txt (3.10).
 ARG BASE_IMAGE=python:3.10-slim
 FROM ${BASE_IMAGE}
 
 ARG PIP_INDEX_URL=https://pypi.org/simple
 ARG PIP_TRUSTED_HOST=""
+ARG TORCH_INDEX_URL=""
+ARG TORCH_TRUSTED_HOST=""
 
 ENV PYTHONUTF8=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -32,8 +39,16 @@ WORKDIR /app
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
 
+COPY requirements-torch.txt ./
+RUN if [ -n "$TORCH_INDEX_URL" ]; then \
+      pip install --index-url "$TORCH_INDEX_URL" ${TORCH_TRUSTED_HOST:+--trusted-host "$TORCH_TRUSTED_HOST"} -r requirements-torch.txt; \
+    else \
+      pip install --index-url "$PIP_INDEX_URL" ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} -r requirements-torch.txt; \
+    fi
+
 COPY requirements.lock.txt ./
-RUN pip install --index-url "${PIP_INDEX_URL}" ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} -r requirements.lock.txt
+RUN pip install --index-url "${PIP_INDEX_URL}" ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} -r requirements.lock.txt \
+ && python -c "import torch; print('torch', torch.__version__, 'cuda', torch.version.cuda)"
 
 COPY gunicorn.conf.py ./
 COPY config/ config/

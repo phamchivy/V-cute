@@ -1,0 +1,8 @@
+# torch, installed BEFORE requirements.lock.txt (see Dockerfile). It lives outside the lock so the same lock
+# serves both builds:
+#   CUDA (default): from the normal index (PyPI / Nexus pypl). The wheel pins cuda-toolkit and nvidia-* exactly;
+#                   triton (~=3.8) and cuda-bindings (13.x) may move within that range.
+#   CPU:            docker build --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu ...
+#                   installs 2.14.1+cpu (no CUDA libraries). bge-m3 on CPU is what the dev server runs anyway.
+# Keep the version in step with the dev venv (`pip show torch`).
+torch==2.14.1
