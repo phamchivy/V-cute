@@ -18,10 +18,10 @@ If blocked (missing info, failing infra), write the blocker under the task and s
 - Done when: test with mocked HTTP passes; a manual smoke call to GLM returns Vietnamese text.
 
 ## P0-3 Webhook & state
-- [ ] `state_store.py` (SQLite WAL): tables `messages(sender, role, text, ts)`, `senders(sender, bot_enabled, paused_until)`, `processed_mids(mid, ts)`.
-- [ ] `webhook.py`: GET verify; POST HMAC check → 403; ack 200 immediately; executor submit; dedup `mid`; per-sender lock.
-- [ ] `client.py`: Send API with retry (429/5xx), split >2000 chars, typing indicator.
-- [ ] Fixtures `tests/fixtures/fb_payloads/`: text, postback, attachment, duplicate mid, echo from admin, bad signature.
+- [x] `state_store.py` (SQLite WAL): tables `messages(sender, role, text, ts)`, `senders(sender, bot_enabled, paused_until)`, `processed_mids(mid, ts)`.
+- [x] `webhook.py`: GET verify; POST HMAC check → 403; ack 200 immediately; executor submit; dedup `mid`; per-sender lock.
+- [x] `client.py`: Send API with retry (429/5xx), split >2000 chars, typing indicator.
+- [x] Fixtures `tests/fixtures/fb_payloads/`: text, postback, attachment, duplicate mid, echo from admin, bad signature.
 - Done when: tests cover all fixtures with Send API mocked (`responses`); duplicate mid produces exactly one send.
 
 ## P0-4 Conversation, commands, handoff

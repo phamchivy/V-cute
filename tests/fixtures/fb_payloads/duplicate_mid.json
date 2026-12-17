@@ -1,0 +1,5 @@
+{"object": "page", "entry": [{"id": "111111111111111", "time": 1797480003000, "messaging": [
+  {"sender": {"id": "2222222222222222"}, "recipient": {"id": "111111111111111"}, "timestamp": 1797480003000,
+   "message": {"mid": "m_dup_001", "text": "Vali 24 inch giá bao nhiêu?"}},
+  {"sender": {"id": "2222222222222222"}, "recipient": {"id": "111111111111111"}, "timestamp": 1797480003000,
+   "message": {"mid": "m_dup_001", "text": "Vali 24 inch giá bao nhiêu?"}}]}]}

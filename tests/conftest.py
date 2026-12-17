@@ -70,3 +70,51 @@ def chroma_index(tmp_path, products, fake_embedder):
     path = tmp_path / "chroma"
     build_index(products, fake_embedder, path, "test_products")
     return path, "test_products"
+
+
+# --- Messenger helpers -------------------------------------------------------------------------
+APP_SECRET = "test-app-secret"
+GRAPH_URL = "http://graph.test"
+SEND_URL = f"{GRAPH_URL}/v19.0/me/messages"
+CUSTOMER = "2222222222222222"
+PAGE = "111111111111111"
+
+
+def sign(raw: bytes, secret: str = APP_SECRET) -> str:
+    import hmac
+
+    return "sha256=" + hmac.new(secret.encode(), raw, hashlib.sha256).hexdigest()
+
+
+def load_payload(name: str) -> dict:
+    import json
+
+    return json.loads((FIXTURES / "fb_payloads" / name).read_text(encoding="utf-8"))
+
+
+def post_event(client, body: dict, signature: str | None = None):
+    import json
+
+    raw = json.dumps(body, ensure_ascii=False).encode()
+    headers = {"Content-Type": "application/json", "X-Hub-Signature-256": signature or sign(raw)}
+    return client.post("/webhook", data=raw, headers=headers)
+
+
+@pytest.fixture
+def settings(tmp_path):
+    from app.config import Settings
+
+    return Settings(
+        _env_file=None,
+        fb_app_secret=APP_SECRET,
+        fb_verify_token="verify-me",
+        fb_page_access_token="PAGE_TOKEN",
+        fb_app_id="1000000000000001",
+        fb_graph_api_url=GRAPH_URL,
+        state_db_path=tmp_path / "state" / "state.db",
+        chroma_path=tmp_path / "chroma",
+        log_hash_salt="test",
+        handoff_pause_minutes=30,
+        glm_base_url="http://llm.test/v1",
+        glm_api_key="sk-test",
+    )
