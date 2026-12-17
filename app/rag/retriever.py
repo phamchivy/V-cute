@@ -30,6 +30,7 @@ class SearchResult:
     matched: int = 0  # products (variants) that satisfy every filter
     relaxed: tuple[str, ...] = ()  # filters dropped because nothing matched them all
     complete: bool = False  # `products` contains every product line that satisfies the filters
+    embed_ms: float = 0.0  # time spent embedding the query (part of the retrieval time)
 
     @property
     def product_ids(self) -> list[str]:

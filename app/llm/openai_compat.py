@@ -7,7 +7,7 @@ from typing import Any, Callable, Optional
 
 import requests
 
-from app.llm.base import LLMClient, LLMError, Message, request_json
+from app.llm.base import Completion, LLMClient, LLMError, Message, request_json
 
 _THINK = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
@@ -41,6 +41,9 @@ class OpenAICompatClient(LLMClient):
         self._sleep = sleep
 
     def chat(self, messages: list[Message]) -> str:
+        return self.complete(messages).text
+
+    def complete(self, messages: list[Message]) -> Completion:
         payload = {
             "model": self.model,
             "messages": messages,
@@ -48,18 +51,28 @@ class OpenAICompatClient(LLMClient):
             "max_tokens": self.max_tokens,
             **self.extra_body,
         }
+        info: dict[str, Any] = {}
         data = request_json(
             self._session, "POST", f"{self.base_url}/chat/completions",
             provider=self.name, timeout=self.timeout_s, retries=self.retries,
-            json=payload, headers=self._headers, sleep=self._sleep,
+            json=payload, headers=self._headers, sleep=self._sleep, info=info,
         )
         choices = data.get("choices") or []
         message = (choices[0].get("message") or {}) if choices else {}
         content = _THINK.sub("", message.get("content") or "").strip()
         if not content:
             finish = choices[0].get("finish_reason") if choices else None
-            raise LLMError(self.name, "empty", f"finish_reason={finish}")
-        return content
+            err = LLMError(self.name, "empty", f"finish_reason={finish}")
+            err.attempts = info.get("attempts", 1)
+            raise err
+        usage = data.get("usage") or {}
+        return Completion(
+            content,
+            model=str(data.get("model") or self.model),
+            prompt_tokens=usage.get("prompt_tokens"),
+            completion_tokens=usage.get("completion_tokens"),
+            attempts=info.get("attempts", 1),
+        )
 
     def ping(self) -> bool:
         try:

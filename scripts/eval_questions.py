@@ -4,7 +4,8 @@
     python -m scripts.eval_questions --score [--out docs/reports/P0.5-eval.md] [--min-pass 0.9]
 
 --score adds the machine checks of scripts/eval_scoring.py: PASS/FAIL per question, persona checks on every answer,
-latency p50/p95. It writes the report to --out (default docs/reports/P0.5-eval.md) and exits 1 below --min-pass.
+latency p50/p95 per stage, tokens. Items whose answer was the fallback (LLM error) are asked once more at the end
+(--no-retry to skip). It writes the report to --out (default docs/reports/P0.5-eval.md) and exits 1 below --min-pass.
 """
 from __future__ import annotations
 
@@ -43,6 +44,11 @@ class Result:
     item: dict
     turns: list[Turn] = field(default_factory=list)
     score: Optional[sc.ItemScore] = None
+    discarded: list[Turn] = field(default_factory=list)  # first attempt, when it hit an LLM error and was re-asked
+
+    def rescore(self) -> None:
+        self.score = sc.score_item(self.item, [t.answer.text for t in self.turns], [t.persona for t in self.turns],
+                                   [not t.answer.ok for t in self.turns])
 
 
 def _turn_block(turn: Turn) -> list[str]:
@@ -54,6 +60,10 @@ def _turn_block(turn: Turn) -> list[str]:
         complete = ", đủ hết" if search.complete else ""
         out.append(f"_Bộ lọc: {search.constraints.describe()}{relaxed}{complete}_\n")
     flags = ("" if a.ok else ", FALLBACK") + ("" if a.guard == "ok" else f", guard: {a.guard}")
+    stats = getattr(a, "stats", None)
+    if stats and stats.llm_calls:
+        tokens = f", {stats.prompt_tokens}+{stats.completion_tokens} tokens" if stats.prompt_tokens is not None else ""
+        flags += f"; llm {stats.llm_ms / 1000:.1f}s{tokens}"
     out.append(f"**Bot** ({turn.seconds:.1f}s{flags}; sản phẩm: {', '.join(a.product_ids)}):\n")
     out.append(a.text + "\n")
     return out
@@ -61,6 +71,8 @@ def _turn_block(turn: Turn) -> list[str]:
 
 def _result_block(r: Result) -> list[str]:
     block = [f"## {r.item['id']}", f"_Expect: {r.item.get('expect', '')}_\n"]
+    if r.discarded:
+        block.append("_Re-asked: the first attempt hit an LLM error (fallback sent); this is the second attempt._\n")
     for turn in r.turns:
         block += _turn_block(turn)
     if r.score:
@@ -73,16 +85,51 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
-def _stat_row(name: str, values: list[float], fmt: str = "{:.1f}") -> str:
+def _stat_row(name: str, values: list[float]) -> str:
     if not values:
         return f"| {name} | – | – | – |"
-    return "| " + " | ".join([name] + [fmt.format(v) for v in
-                                       (sc.percentile(values, 50), sc.percentile(values, 95), max(values))]) + " |"
+    return f"| {name} | {sc.percentile(values, 50):.0f} | {sc.percentile(values, 95):.0f} | {max(values):.0f} |"
+
+
+def latency_rows(turns: list[Turn]) -> list[str]:
+    """p50/p95/max per stage in ms. `other` = prompt building, guard, formatting and state writes."""
+    total = [t.seconds * 1000 for t in turns]
+    stats = [getattr(t.answer, "stats", None) for t in turns]
+    if not all(stats):
+        return [_stat_row("total", total)]
+    other = [max(ms - s.embed_ms - s.retrieve_ms - s.llm_ms, 0.0) for ms, s in zip(total, stats)]
+    return [
+        _stat_row("embed (query)", [s.embed_ms for s in stats]),
+        _stat_row("retrieve (filter + rank)", [s.retrieve_ms for s in stats]),
+        _stat_row("llm (all calls)", [s.llm_ms for s in stats]),
+        _stat_row("other", other),
+        _stat_row("**total**", total),
+    ]
+
+
+def usage_lines(turns: list[Turn]) -> list[str]:
+    stats = [s for s in (getattr(t.answer, "stats", None) for t in turns) if s]
+    if not stats:
+        return []
+    prompt = [s.prompt_tokens for s in stats if s.prompt_tokens is not None]
+    completion = [s.completion_tokens for s in stats if s.completion_tokens is not None]
+    models = Counter(s.model for s in stats if s.model)
+    tokens = (f"prompt p50 {sc.percentile(prompt, 50):.0f} / p95 {sc.percentile(prompt, 95):.0f}, "
+              f"completion p50 {sc.percentile(completion, 50):.0f} / p95 {sc.percentile(completion, 95):.0f}"
+              if prompt and completion else "not reported by the API")
+    return [
+        f"- Tokens per answer: {tokens}.",
+        f"- Model returned by the API: {', '.join(f'`{m}` ({n})' for m, n in models.most_common()) or 'not reported'}.",
+        f"- LLM calls: {sum(s.llm_calls for s in stats)} for {len(stats)} answers"
+        f" ({sum(s.llm_calls > 1 for s in stats)} with a guard retry); HTTP retries: {sum(s.retries for s in stats)}.",
+        "",
+    ]
 
 
 def score_report(title: str, results: list[Result], warmup: float) -> list[str]:
     scores = [r.score for r in results]
-    turns = [t for r in results for t in r.turns]
+    turns = [t for r in results for t in r.turns]  # scored answers
+    every = [t for r in results for t in r.discarded + r.turns]  # also re-asked attempts: latency, errors, guard
     personas = [t.persona for t in turns]
     n, passed = len(scores), sum(s.passed for s in scores)
     words = [p.words for p in personas]
@@ -91,12 +138,21 @@ def score_report(title: str, results: list[Result], warmup: float) -> list[str]:
         values = [getattr(p, attr) for p in personas]
         return f"max {max(values)}, over the limit: {sum(v > limit for v in values)}"
 
-    guards = Counter(t.answer.guard for t in turns)
+    guards = Counter(t.answer.guard for t in every)
+    errors = sum(not t.answer.ok for t in every)
+    reasked = [r.item["id"] for r in results if r.discarded]
     lines = [
         f"# {title}", "",
         f"{date.today()} · {n} questions · {len(turns)} answers · warm-up {warmup:.1f}s", "",
         f"**PASS {passed}/{n} ({passed / n:.0%})** · content fails: {sum(bool(s.content) for s in scores)}"
-        f" · persona fails: {sum(bool(s.persona) for s in scores)}", "",
+        f" · persona fails: {sum(bool(s.persona) for s in scores)}"
+        f" · LLM errors: {sum(bool(s.errors) for s in scores)}", "",
+    ]
+    if errors:
+        lines += [f"LLM errors (fallback sent): {errors} of {len(every)} answers."
+                  + (f" Re-asked once at the end: {', '.join(reasked)}; the scores and transcript use the second"
+                     " attempt, latency and error counts include both." if reasked else ""), ""]
+    lines += [
         "## Persona (every answer)", "",
         "| Check | Limit | Result |", "| --- | --- | --- |",
         f"| Words | ≤ {sc.MAX_WORDS} | median {statistics.median(words):.0f}, {over('words', sc.MAX_WORDS)} |",
@@ -108,16 +164,18 @@ def score_report(title: str, results: list[Result], warmup: float) -> list[str]:
         f"| Ends with a question | info only | {sum(p.ends_with_question for p in personas)}/{len(personas)} |",
         "",
         f"Answer guard: ok {guards['ok']}, regenerated {guards['regenerated']}, template {guards['template']}.", "",
-        "## Latency (seconds per answer)", "",
+        "## Latency (ms per answer)", "",
         "| Stage | p50 | p95 | max |", "| --- | ---: | ---: | ---: |",
-        _stat_row("total", [t.seconds for t in turns]),
+        *latency_rows(every),
         "",
+        *usage_lines(every),
         "## Per question", "",
         "| Id | Result | Why | Words | Seconds |", "| --- | --- | --- | --- | --- |",
     ]
     for r in results:
         s = r.score
-        lines.append(f"| {s.id} | {'PASS' if s.passed else '**FAIL**'} | {_cell('; '.join(s.reasons()))} "
+        result = ("PASS" if s.passed else "**FAIL**") + (" (re-asked)" if r.discarded else "")
+        lines.append(f"| {s.id} | {result} | {_cell('; '.join(s.reasons()))} "
                      f"| {', '.join(str(t.persona.words) for t in r.turns)} "
                      f"| {', '.join(f'{t.seconds:.1f}' for t in r.turns)} |")
     lines += ["", "## Transcript", ""]
@@ -133,6 +191,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", help=f"also write the transcript (Markdown) to this file (--score: {DEFAULT_SCORE_OUT})")
     p.add_argument("--score", action="store_true", help="machine checks + PASS/FAIL report")
     p.add_argument("--min-pass", type=float, default=0.9, help="--score: exit 1 below this PASS rate")
+    p.add_argument("--no-retry", action="store_true", help="--score: do not re-ask items that hit an LLM error")
     args = p.parse_args(argv)
 
     items = yaml.safe_load(Path(args.file).read_text(encoding="utf-8"))
@@ -160,9 +219,9 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         title = f"Eval answers ({services.llm.name}: {services.llm.model}, top_k={services.orchestrator.top_k})"
         orch, store = services.orchestrator, services.store
-        for item in items:
-            result, asked = Result(item), []
-            customer = f"eval-{item['id']}"
+
+        def ask(item: dict, customer: str) -> list[Turn]:
+            turns, asked = [], []
             for q in item.get("turns") or [item["question"]]:
                 t = time.monotonic()
                 answer = orch.answer(customer, q)
@@ -173,12 +232,22 @@ def main(argv: list[str] | None = None) -> int:
                 if args.score:
                     products = answer.search.products if answer.search else []
                     turn.persona = sc.persona(answer.text, guard.check(answer.text, products, asked).english)
-                result.turns.append(turn)
+                turns.append(turn)
+            return turns
+
+        for item in items:
+            result = Result(item, ask(item, f"eval-{item['id']}"))
             if args.score:
-                result.score = sc.score_item(item, [t.answer.text for t in result.turns],
-                                             [t.persona for t in result.turns])
+                result.rescore()
             results.append(result)
             print("\n".join(_result_block(result)), flush=True)
+        if args.score and not args.no_retry:
+            # a gateway hiccup says nothing about answer quality: ask those items once more, in a new conversation
+            for result in results:
+                if any(not t.answer.ok for t in result.turns):
+                    result.discarded, result.turns = result.turns, ask(result.item, f"eval-{result.item['id']}-retry")
+                    result.rescore()
+                    print("\n".join(_result_block(result)), flush=True)
         services.shutdown()
 
     if args.score:

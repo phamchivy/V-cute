@@ -105,6 +105,40 @@ def test_ollama_chat_and_retry_on_connection_error():
     assert body["stream"] is False and body["model"] == "llama3:8b" and "num_predict" in body["options"]
 
 
+@responses.activate
+def test_glm_complete_reports_served_model_usage_and_attempts(glm):
+    body = {**_ok("ok"), "model": "zai-org/glm-5.3-cc-hf-fp8-encrypt", "usage": {"prompt_tokens": 812, "completion_tokens": 95}}
+    responses.post(f"{BASE}/chat/completions", status=503)
+    responses.post(f"{BASE}/chat/completions", json=body)
+    c = glm.complete(MSGS)
+    assert (c.text, c.model, c.prompt_tokens, c.completion_tokens, c.attempts) == (
+        "ok", "zai-org/glm-5.3-cc-hf-fp8-encrypt", 812, 95, 2)
+
+
+@responses.activate
+def test_glm_complete_without_usage(glm):
+    responses.post(f"{BASE}/chat/completions", json=_ok("ok"))
+    c = glm.complete(MSGS)
+    assert (c.model, c.prompt_tokens, c.completion_tokens, c.attempts) == ("glm-4.7-cc", None, None, 1)
+
+
+@responses.activate
+def test_glm_error_carries_attempts(glm):
+    responses.post(f"{BASE}/chat/completions", status=500)
+    responses.post(f"{BASE}/chat/completions", status=500)
+    with pytest.raises(LLMError) as exc:
+        glm.complete(MSGS)
+    assert exc.value.attempts == 2
+
+
+@responses.activate
+def test_ollama_complete_reports_usage():
+    responses.post("http://ollama:11434/api/chat", json={"model": "llama3:8b", "message": {"content": "Chào"},
+                                                         "prompt_eval_count": 50, "eval_count": 7, "done": True})
+    c = OllamaClient("http://ollama:11434", "llama3:8b", sleep=lambda s: None).complete(MSGS)
+    assert (c.text, c.model, c.prompt_tokens, c.completion_tokens, c.attempts) == ("Chào", "llama3:8b", 50, 7, 1)
+
+
 def _settings(**kw):
     base = dict(glm_base_url=BASE, glm_api_key="sk-x", llm_active="", glm_model="", ollama_model="")
     base.update(kw)

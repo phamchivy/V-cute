@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import math
 import threading
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
@@ -189,7 +190,9 @@ class FilteredRetriever(Retriever):
         c = constraints or QueryConstraints()
         if not items:
             return SearchResult([], constraints=c, filtered=True)
+        t = time.perf_counter()
         vector = np.asarray(self.embedder.encode([query])[0], dtype=np.float32)
+        embed_ms = (time.perf_counter() - t) * 1000
         vector = vector / (np.linalg.norm(vector) or 1.0)
         sims = self._matrix @ vector
 
@@ -228,6 +231,7 @@ class FilteredRetriever(Retriever):
             matched=0 if relaxed else len(passing),
             relaxed=relaxed,
             complete=bool(active) and not relaxed and len(ranked) <= k,
+            embed_ms=embed_ms,
         )
 
     @staticmethod

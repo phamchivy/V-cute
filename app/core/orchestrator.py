@@ -12,7 +12,7 @@ from app.channels.messenger.formatter import ResponseFormatter
 from app.config import Settings
 from app.core.commands import Command, parse_admin_command, parse_command
 from app.core.state_store import StateStore
-from app.llm.base import LLMClient, LLMError
+from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
 from app.rag.answer_guard import AnswerGuard, correction_note, safe_answer
 from app.rag.persona import address_form, tidy
@@ -61,6 +61,42 @@ COMMAND_TEXTS = {Command.HANDOFF: HANDOFF_TEXT, Command.BOT_OFF: BOT_OFF_TEXT, C
 
 
 @dataclass
+class AnswerStats:
+    """Where the time and tokens of one answer went. Logged with every answer; the eval reports p50/p95."""
+
+    embed_ms: float = 0.0  # query embedding
+    retrieve_ms: float = 0.0  # filtering + ranking, without the embedding
+    llm_ms: float = 0.0  # every LLM call of the answer, guard regeneration included
+    llm_calls: int = 0
+    retries: int = 0  # extra HTTP attempts inside those calls
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+    model: str = ""  # model id as returned by the API
+
+    def add_call(self, ms: float, completion: Optional[Completion] = None, attempts: int = 1) -> None:
+        self.llm_ms += ms
+        self.llm_calls += 1
+        self.retries += max((completion.attempts if completion else attempts) - 1, 0)
+        if completion:
+            self.model = completion.model or self.model
+            if completion.prompt_tokens is not None:
+                self.prompt_tokens = (self.prompt_tokens or 0) + completion.prompt_tokens
+            if completion.completion_tokens is not None:
+                self.completion_tokens = (self.completion_tokens or 0) + completion.completion_tokens
+
+    def log_fields(self) -> dict:
+        fields: dict = {"embed_ms": round(self.embed_ms), "retrieve_ms": round(self.retrieve_ms)}
+        if self.llm_calls:
+            fields.update(llm_ms=round(self.llm_ms), llm_calls=self.llm_calls, retries=self.retries)
+        if self.model:
+            fields["model"] = self.model
+        if self.prompt_tokens is not None:
+            fields["prompt_tokens"] = self.prompt_tokens
+        if self.completion_tokens is not None:
+            fields["completion_tokens"] = self.completion_tokens
+        return fields
+
+@dataclass
 class Answer:
     text: str
     products: list[RetrievedProduct] = field(default_factory=list)
@@ -69,6 +105,7 @@ class Answer:
     guard: str = "ok"  # ok | regenerated | template
     problems: list[str] = field(default_factory=list)  # guard findings on the first answer: price | size | english
     raw: str = ""  # first model output, before formatting (eval diagnostics)
+    stats: AnswerStats = field(default_factory=AnswerStats)
 
     @property
     def product_ids(self) -> list[str]:
@@ -82,6 +119,7 @@ class Answer:
                 fields["relaxed"] = list(self.search.relaxed)
         if self.guard != "ok":
             fields.update(guard=self.guard, guard_problems=self.problems)
+        fields.update(self.stats.log_fields())
         return fields
 
 
@@ -198,30 +236,34 @@ class Orchestrator:
         # follow-ups ("cái đó giá sao?") carry little product signal: search with the previous user turn too
         query = f"{previous_user}\n{question}" if previous_user else question
         constraints = parse_conversation(question, previous_users)
+        stats = AnswerStats()
+        t = time.perf_counter()
         try:
             result = self.retriever.retrieve(query, self.top_k, constraints)
         except Exception:
             log.exception("retrieval failed")
-            return Answer(FALLBACK_TEXT, ok=False)
+            return Answer(FALLBACK_TEXT, ok=False, stats=stats)
+        stats.embed_ms = result.embed_ms
+        stats.retrieve_ms = max((time.perf_counter() - t) * 1000 - result.embed_ms, 0.0)
         customer_texts = [*previous_users, question]
         address = address_form(customer_texts)
         messages = self.prompts.build(question, result.products, history, note=search_note(result), address=address)
         try:
-            raw = self.llm.chat(messages)
+            raw = self._complete(messages, stats)
         except LLMError as exc:
             log.warning("llm failed, sending fallback", extra={"llm_provider": exc.provider, "error": exc.kind})
-            return Answer(FALLBACK_TEXT, result.products, ok=False, search=result)
+            return Answer(FALLBACK_TEXT, result.products, ok=False, search=result, stats=stats)
 
         text = tidy(self.formatter.format(raw), address)
         report = self.guard.check(text, result.products, customer_texts)
-        answer = Answer(text, result.products, search=result, raw=raw)
+        answer = Answer(text, result.products, search=result, raw=raw, stats=stats)
         if report.ok:
             return answer
         # one more try with the problems spelled out, then a templated answer from the context only
         answer.problems = report.kinds
         retry = [*messages, {"role": "assistant", "content": raw}, {"role": "user", "content": correction_note(report)}]
         try:
-            second = tidy(self.formatter.format(self.llm.chat(retry)), address)
+            second = tidy(self.formatter.format(self._complete(retry, stats)), address)
         except LLMError:
             second = ""
         if second and self.guard.check(second, result.products, customer_texts).ok:
@@ -229,6 +271,16 @@ class Orchestrator:
         else:
             answer.text, answer.guard = safe_answer(result.products, address, result), "template"
         return answer
+
+    def _complete(self, messages: list[Message], stats: AnswerStats) -> str:
+        t = time.perf_counter()
+        try:
+            completion = self.llm.complete(messages)
+        except LLMError as exc:
+            stats.add_call((time.perf_counter() - t) * 1000, attempts=exc.attempts)
+            raise
+        stats.add_call((time.perf_counter() - t) * 1000, completion)
+        return completion.text
 
     # -- helpers ---------------------------------------------------------------------------------
     def _bot_active(self, customer: str) -> bool:

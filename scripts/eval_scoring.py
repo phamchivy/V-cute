@@ -118,21 +118,32 @@ class ItemScore:
     id: str
     content: list[str] = field(default_factory=list)
     persona: list[str] = field(default_factory=list)
+    errors: list[str] = field(default_factory=list)  # the LLM failed and the fallback text was sent
 
     @property
     def passed(self) -> bool:
-        return not self.content and not self.persona
+        return not self.content and not self.persona and not self.errors
 
     def reasons(self) -> list[str]:
-        return self.content + self.persona
+        return self.errors + self.content + self.persona
 
 
-def score_item(item: dict, texts: Sequence[str], personas: Sequence[Persona]) -> ItemScore:
-    """`texts` / `personas`: one per turn, in order; content checks use the last answer."""
-    score = ItemScore(item["id"], content=check_content(item, texts[-1] if texts else ""))
+def score_item(item: dict, texts: Sequence[str], personas: Sequence[Persona],
+               llm_errors: Sequence[bool] = ()) -> ItemScore:
+    """`texts` / `personas` / `llm_errors`: one per turn, in order; content checks use the last answer.
+
+    A turn answered with the fallback text (LLM error) fails the item as an error; content is not checked then.
+    """
+    score = ItemScore(item["id"])
+
+    def prefix(n: int) -> str:
+        return f"turn {n}: " if len(texts) > 1 else ""
+
+    score.errors = [prefix(n) + "LLM error, fallback sent" for n, failed in enumerate(llm_errors, 1) if failed]
+    if not score.errors:
+        score.content = check_content(item, texts[-1] if texts else "")
     for n, p in enumerate(personas, 1):
-        prefix = f"turn {n}: " if len(personas) > 1 else ""
-        score.persona += [prefix + f for f in p.failures()]
+        score.persona += [prefix(n) + f for f in p.failures()]
     return score
 
 

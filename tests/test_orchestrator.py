@@ -7,7 +7,7 @@ import pytest
 import responses
 
 from app.core import orchestrator as orch
-from app.llm.base import LLMClient, LLMError
+from app.llm.base import Completion, LLMClient, LLMError
 from app.main import create_app
 from app.rag.filtered_retriever import FilteredRetriever
 from app.rag.prompt_builder import STAFF_PREFIX
@@ -28,11 +28,21 @@ class FakeLLM(LLMClient):
         self.calls = []
         self.fail = False
         self.script = []  # forced answers, used first
+        self.usage = None  # (prompt_tokens, completion_tokens) to report, like the GLM API does
+        self.fail_attempts = 1
+
+    def complete(self, messages):
+        text = self.chat(messages)
+        if self.usage is None:
+            return Completion(text, model=self.model)
+        return Completion(text, model="fake-1-served", prompt_tokens=self.usage[0], completion_tokens=self.usage[1])
 
     def chat(self, messages):
         self.calls.append(messages)
         if self.fail:
-            raise LLMError("fake", "timeout")
+            err = LLMError("fake", "timeout")
+            err.attempts = self.fail_attempts
+            raise err
         if self.script:
             return self.script.pop(0)
         # the latest prompt with a product block (a guard retry ends with a correction note instead)
@@ -255,3 +265,33 @@ def test_answer_is_tidied_and_addresses_the_customer_like_they_do(bot):
     reply = bot.say("bạn ơi vali 20 inch màu vàng chanh có không")[0]
     assert reply == "Dạ có nha bạn mẫu này giá 790.000đ đó 💕💕"
     assert "Xưng hô: em – bạn." in bot.llm.calls[-1][-1]["content"]
+
+
+def test_answer_stats_are_logged(bot):
+    bot.llm.usage = (900, 80)
+    fields = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch màu vàng chanh").log_fields()
+    assert {"embed_ms", "retrieve_ms", "llm_ms"} <= set(fields)
+    assert (fields["llm_calls"], fields["retries"], fields["model"], fields["prompt_tokens"], fields["completion_tokens"]) == (
+        1, 0, "fake-1-served", 900, 80)
+
+
+def test_answer_stats_add_up_the_guard_retry(bot):
+    bot.llm.usage = (900, 80)
+    bot.llm.script = ["Dạ vali UZO 6101 size 20 inch giá 750.000đ ạ."]
+    stats = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch màu vàng chanh").stats
+    assert (stats.llm_calls, stats.prompt_tokens, stats.completion_tokens) == (2, 1800, 160)
+
+
+def test_answer_stats_without_usage_and_on_failure(bot):
+    fields = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch").log_fields()
+    assert fields["model"] == "fake-1" and "prompt_tokens" not in fields
+    bot.llm.fail, bot.llm.fail_attempts = True, 2
+    answer = bot.services.orchestrator.answer(CUSTOMER, "vali 24 inch")
+    assert not answer.ok and (answer.stats.llm_calls, answer.stats.retries, answer.stats.model) == (1, 1, "")
+
+
+def test_event_log_has_stage_timings(bot, caplog):
+    caplog.set_level("INFO", logger="app.core.orchestrator")
+    bot.say("vali 20 inch")
+    record = next(r for r in caplog.records if r.getMessage() == "event handled")
+    assert record.llm_calls == 1 and record.model == "fake-1" and record.embed_ms >= 0 and record.retrieve_ms >= 0

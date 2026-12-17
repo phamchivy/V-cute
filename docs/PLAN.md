@@ -83,8 +83,8 @@ Goal: answers correct on price / size / colour / category questions, consistent 
 - Done when: ≥ 90 % PASS on the fixture; every FAIL explained in the report.
 
 ## P0.5-4 Latency visibility
-- [ ] Log per answer: `embed_ms`, `retrieve_ms`, `llm_ms`, `prompt_tokens`, `completion_tokens` (from API usage if present), `model` as returned by the API, `retries`.
-- [ ] Summarise p50/p95 per stage in the eval report.
+- [x] Log per answer: `embed_ms`, `retrieve_ms`, `llm_ms`, `prompt_tokens`, `completion_tokens` (from API usage if present), `model` as returned by the API, `retries`.
+- [x] Summarise p50/p95 per stage in the eval report.
 
 ## P0.5-5 Packaging & hand-off
 - [ ] Dockerfile: `ARG TORCH_INDEX_URL` (empty = default index). When set, install `torch` from it first, then the rest. Move torch out of the main lock into `requirements-torch.txt`. Document both CUDA (default) and CPU builds in `docs/DEPLOY.md`.

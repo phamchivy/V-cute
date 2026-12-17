@@ -4,8 +4,9 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
+from app.core.orchestrator import AnswerStats
 from scripts import eval_scoring as sc
-from scripts.eval_questions import Result, Turn, score_report
+from scripts.eval_questions import Result, Turn, latency_rows, score_report, usage_lines
 
 FIXTURE = Path(__file__).parent / "eval" / "questions.yaml"
 ITEMS = {i["id"]: i for i in yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))}
@@ -94,8 +95,49 @@ def test_score_report_layout():
     bad.score = sc.score_item(bad.item, ["Dạ có ạ?"], [bad.turns[0].persona])
     lines = score_report("Eval", [ok, bad], warmup=1.0)
     text = "\n".join(lines)
-    assert "**PASS 1/2 (50%)** · content fails: 1 · persona fails: 0" in text
+    assert "**PASS 1/2 (50%)** · content fails: 1 · persona fails: 0 · LLM errors: 0" in text
     assert "Answer guard: ok 1, regenerated 0, template 1." in text
-    assert "| total | 3.0 | 3.9 | 4.0 |" in text
+    assert "| total | 3000 | 3900 | 4000 |" in text  # no stage stats on these answers: total only
     assert "| q01 | **FAIL** | missing: xách tay\\|cabin\\|máy bay; missing: 790.000đ\\|890.000đ\\|1.190.000đ\\|1.690.000đ | 3 | 4.0 |" in text
     assert "**Score: PASS**" in text and lines[-1].startswith("**Score: FAIL** — missing")
+
+
+def test_latency_rows_and_usage_lines():
+    def turn(seconds, **stats):
+        answer = SimpleNamespace(text="", guard="ok", ok=True, search=None, product_ids=[], stats=AnswerStats(**stats))
+        return Turn("hỏi", answer, seconds)
+
+    turns = [
+        turn(2.0, embed_ms=30, retrieve_ms=2, llm_ms=1900, llm_calls=1, prompt_tokens=800, completion_tokens=100, model="m-a"),
+        turn(4.0, embed_ms=50, retrieve_ms=4, llm_ms=3800, llm_calls=2, retries=1, prompt_tokens=1700,
+             completion_tokens=220, model="m-a"),
+    ]
+    assert latency_rows(turns) == [
+        "| embed (query) | 40 | 49 | 50 |",
+        "| retrieve (filter + rank) | 3 | 4 | 4 |",
+        "| llm (all calls) | 2850 | 3705 | 3800 |",
+        "| other | 107 | 142 | 146 |",
+        "| **total** | 3000 | 3900 | 4000 |",
+    ]
+    assert usage_lines(turns) == [
+        "- Tokens per answer: prompt p50 1250 / p95 1655, completion p50 160 / p95 214.",
+        "- Model returned by the API: `m-a` (2).",
+        "- LLM calls: 3 for 2 answers (1 with a guard retry); HTTP retries: 1.",
+        "",
+    ]
+
+
+def test_llm_errors_are_scored_apart_and_reasked():
+    fallback = SimpleNamespace(text="Dạ hệ thống đang bận ạ?", guard="ok", ok=False, search=None, product_ids=[])
+    good = SimpleNamespace(text="Balo S118 – 320.000đ ạ?", guard="ok", ok=True, search=None, product_ids=[])
+    score = sc.score_item(ITEMS["q36"], [fallback.text], [sc.persona(fallback.text)], [True])
+    assert (score.errors, score.content, score.passed) == (["LLM error, fallback sent"], [], False)
+
+    r = Result(ITEMS["q36"], [Turn("hỏi", good, 3.0, sc.persona(good.text))],
+               discarded=[Turn("hỏi", fallback, 1.0, sc.persona(fallback.text))])
+    r.rescore()
+    text = "\n".join(score_report("Eval", [r], warmup=1.0))
+    assert "**PASS 1/1 (100%)** · content fails: 0 · persona fails: 0 · LLM errors: 0" in text
+    assert "LLM errors (fallback sent): 1 of 2 answers. Re-asked once at the end: q36;" in text
+    assert "| q36 | PASS (re-asked) |" in text and "| total | 2000 | 2900 | 3000 |" in text
+    assert "_Re-asked: the first attempt hit an LLM error (fallback sent); this is the second attempt._" in text

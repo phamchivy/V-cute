@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import time
-from typing import Callable, Optional
+from typing import Any, Callable, Optional
 
 import requests
 
-from app.llm.base import LLMClient, LLMError, Message, request_json
+from app.llm.base import Completion, LLMClient, LLMError, Message, request_json
 
 
 class OllamaClient(LLMClient):
@@ -34,21 +34,33 @@ class OllamaClient(LLMClient):
         self._sleep = sleep
 
     def chat(self, messages: list[Message]) -> str:
+        return self.complete(messages).text
+
+    def complete(self, messages: list[Message]) -> Completion:
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": False,
             "options": {"temperature": self.temperature, "num_predict": self.max_tokens},
         }
+        info: dict[str, Any] = {}
         data = request_json(
             self._session, "POST", f"{self.base_url}/api/chat",
             provider=self.name, timeout=self.timeout_s, retries=self.retries,
-            json=payload, sleep=self._sleep,
+            json=payload, sleep=self._sleep, info=info,
         )
         content = ((data.get("message") or {}).get("content") or "").strip()
         if not content:
-            raise LLMError(self.name, "empty", f"done_reason={data.get('done_reason')}")
-        return content
+            err = LLMError(self.name, "empty", f"done_reason={data.get('done_reason')}")
+            err.attempts = info.get("attempts", 1)
+            raise err
+        return Completion(
+            content,
+            model=str(data.get("model") or self.model),
+            prompt_tokens=data.get("prompt_eval_count"),
+            completion_tokens=data.get("eval_count"),
+            attempts=info.get("attempts", 1),
+        )
 
     def ping(self) -> bool:
         try:

@@ -118,6 +118,13 @@ running app keeps a handle to the old one.
 - `docker compose logs -f app` — one JSON object per line. Per event: `mid`, `sender` (hashed), `kind`, `outcome`
   (`answered`, `fallback`, `paused`, `command_handoff`, `admin_pause`, ...), `latency_ms`, `llm_provider`,
   `product_ids`. Secrets and message texts are not logged.
+- Answered messages also carry where the time went: `embed_ms` (query embedding), `retrieve_ms` (filter + rank),
+  `llm_ms` (all LLM calls), `llm_calls` (2 when the answer guard asked for a rewrite), `retries` (extra HTTP attempts),
+  `model` (the model id the API returned, e.g. `zai-org/glm-5.3-cc-hf-fp8-encrypt` behind `glm-4.7-cc`),
+  `prompt_tokens` / `completion_tokens` (when the API reports usage), plus `filters`, `relaxed`, `guard`,
+  `guard_problems` when they apply.
+  Slow answers: compare `llm_ms` with `latency_ms`; p50/p95 per stage come from
+  `python -m scripts.eval_questions --score` (section "Latency").
 - Backup the state DB while running: `sqlite3 state/state.db ".backup state/backup-$(date +%F).db"`.
   Without the `sqlite3` CLI: `docker compose exec app python -c "import sqlite3; sqlite3.connect('/app/state/state.db').backup(sqlite3.connect('/app/state/backup.db'))"`.
 - Processed message ids are kept for dedup; history is kept forever in P0 (delete `state.db` to reset everything).
