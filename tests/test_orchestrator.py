@@ -9,7 +9,7 @@ import responses
 from app.core import orchestrator as orch
 from app.llm.base import LLMClient, LLMError
 from app.main import create_app
-from app.rag.chroma_retriever import ChromaRetriever
+from app.rag.filtered_retriever import FilteredRetriever
 from app.rag.prompt_builder import STAFF_PREFIX
 from app.services import build_services
 from tests.conftest import CUSTOMER, PAGE, SEND_URL, post_event
@@ -34,7 +34,7 @@ class FakeLLM(LLMClient):
             raise LLMError("fake", "timeout")
         user = messages[-1]["content"]
         names = re.findall(r"Tên sản phẩm: (.+)", user)
-        prices = re.findall(r"Giá: (.+)", user)
+        prices = re.findall(r"Giá: ([^;\n]+)", user)
         if not names:
             return "Dạ shop chưa có thông tin sản phẩm này ạ."
         return f"Dạ shop gợi ý **{names[0]}** giá {prices[0]} nha 😊"
@@ -87,7 +87,7 @@ class Bot:
 def bot(settings, chroma_index, fake_embedder):
     path, name = chroma_index
     llm = FakeLLM()
-    services = build_services(settings, retriever=ChromaRetriever(path, name, fake_embedder), llm=llm)
+    services = build_services(settings, retriever=FilteredRetriever(path, name, fake_embedder), llm=llm)
     services.warmup()
     assert services.retriever.is_ready()
     app = create_app(settings, services, warmup=False)
@@ -197,3 +197,30 @@ def test_send_failure_is_logged_not_raised(bot):
     assert len(bot.say("vali 20 inch")) == 1  # one attempt (4xx is not retried), rejected, no crash
     hist = bot.services.store.recent_history(CUSTOMER, 5)
     assert hist == [("user", "vali 20 inch")]  # undelivered answer not stored
+
+
+def test_price_question_gets_every_match_and_a_complete_note(bot):
+    bot.say("Có vali nào dưới 800 nghìn không?")
+    prompt = bot.llm.calls[-1][-1]["content"]
+    assert "TẤT CẢ sản phẩm đúng yêu cầu (vali, giá dưới 800.000đ)" in prompt
+    assert "mã PIKA-PP-18" in prompt and "mã UZO-6101-20" in prompt and "TK-301" not in prompt
+
+
+def test_follow_up_keeps_filters_and_sorts(bot):
+    bot.say("Tư vấn vali 24 inch")
+    reply = bot.say("mẫu rẻ nhất trong đó là mẫu nào?")[0]
+    assert "UZO 6101 size 24 inch" in reply and "990.000đ" in reply
+
+
+def test_relaxed_search_is_logged(bot):
+    answer = bot.services.orchestrator.answer(CUSTOMER, "vali dưới 500k")
+    fields = answer.log_fields()
+    assert fields["filters"] == {"category": "vali", "price_max": 500000} and fields["relaxed"] == ["price"]
+    assert fields["product_ids"][0] == "PIKA-PP-18"
+    assert "KHÔNG có sản phẩm nào đúng yêu cầu" in bot.llm.calls[-1][-1]["content"]
+
+
+def test_default_retriever_is_filtered(settings, fake_embedder):
+    services = build_services(settings, embedder=fake_embedder, llm=FakeLLM())
+    assert isinstance(services.retriever, FilteredRetriever)
+    services.shutdown()

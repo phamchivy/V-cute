@@ -3,22 +3,47 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
+
+from app.rag.query_parser import QueryConstraints
 
 
 @dataclass(frozen=True)
 class RetrievedProduct:
-    id: str
+    id: str  # product id, or the product line (family) id when several sizes are grouped
     name: str
     score: float  # cosine similarity, higher is better
     document: str  # text given to the LLM
     metadata: dict[str, Any] = field(default_factory=dict)
+    variant_ids: tuple[str, ...] = ()  # product ids in this entry (grouped size variants)
+
+    @property
+    def product_ids(self) -> tuple[str, ...]:
+        return self.variant_ids or (self.id,)
+
+
+@dataclass(frozen=True)
+class SearchResult:
+    products: list[RetrievedProduct]
+    constraints: Optional[QueryConstraints] = None
+    filtered: bool = False  # True when the constraints were applied as hard filters over the whole catalog
+    matched: int = 0  # products (variants) that satisfy every filter
+    relaxed: tuple[str, ...] = ()  # filters dropped because nothing matched them all
+    complete: bool = False  # `products` contains every product line that satisfies the filters
+
+    @property
+    def product_ids(self) -> list[str]:
+        return [pid for p in self.products for pid in p.product_ids]
 
 
 class Retriever(ABC):
     @abstractmethod
     def search(self, query: str, k: int) -> list[RetrievedProduct]:
         ...
+
+    def retrieve(self, query: str, k: int, constraints: Optional[QueryConstraints] = None) -> SearchResult:
+        """Search with optional hard constraints. The default ignores them (`filtered=False`)."""
+        return SearchResult(self.search(query, k), constraints=constraints)
 
     @abstractmethod
     def is_ready(self) -> bool:

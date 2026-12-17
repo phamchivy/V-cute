@@ -52,18 +52,18 @@ Append to `docs/PLAN.md`. Same rules as P0: one commit per task, pytest green be
 Goal: answers correct on price / size / colour / category questions, consistent V-Cute persona, measurable eval. No new services.
 
 ## P0.5-1 Constraint parsing + filtered retrieval
-- [ ] `app/rag/query_parser.py`: rule-based (regex + `unidecode`) extraction from the current message (+ previous user turn for follow-ups):
+- [x] `app/rag/query_parser.py`: rule-based (regex + `unidecode`) extraction from the current message (+ previous user turn for follow-ups):
   - price: "dưới 800k", "tầm 1tr5", "2 triệu", "từ 1-2 triệu", "rẻ nhất" → `price_min/price_max/sort`
   - size: "20 inch", "24in", "size 28", "18\"" → `size_inch`
   - colour: normalised list (hồng ⊇ hồng pastel, hồng đào; đen; xanh navy ...) → `colors`
   - category: vali / balo / túi (+ vali nhựa / vali vải) → `category`, `material`
   - features: TSA, laptop, USB, chống sốc → `features`
   - Returns `QueryConstraints` (all optional). Unit tests with ≥ 30 phrasings incl. no-diacritics and typos.
-- [ ] `app/rag/filtered_retriever.py` (implements `Retriever`): load all products from the index metadata (or `DATA_PATH`) once;
+- [x] `app/rag/filtered_retriever.py` (implements `Retriever`): load all products from the index metadata (or `DATA_PATH`) once;
   hard-filter in Python by constraints → rank survivors with bge-m3 similarity → top_k.
   If filters leave 0 items: return the closest items by relaxing one constraint at a time and flag `relaxed=<which>` so the prompt says clearly "không có X, gần nhất là Y".
-- [ ] Group size variants of one product line (same family/model code) into one context entry listing every size with its own price, dimensions, weight, colours.
-- [ ] Ingest stores the metadata needed for filtering (price int, size int, category, material, colours list as joined string, features).
+- [x] Group size variants of one product line (same family/model code) into one context entry listing every size with its own price, dimensions, weight, colours.
+- [x] Ingest stores the metadata needed for filtering (price int, size int, category, material, colours list as joined string, features).
 - Done when: eval q04 lists Pika 18" 590k and UZO 20" 790k; q29 lists 2103 (Hồng pastel) and UZO (Hồng đào); q06 lists only TSA products.
 
 ## P0.5-2 V-Cute persona + output guard

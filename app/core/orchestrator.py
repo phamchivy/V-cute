@@ -14,8 +14,9 @@ from app.core.commands import Command, parse_admin_command, parse_command
 from app.core.state_store import StateStore
 from app.llm.base import LLMClient, LLMError
 from app.logging_setup import hash_sender
-from app.rag.prompt_builder import PromptBuilder
-from app.rag.retriever import RetrievedProduct, Retriever
+from app.rag.prompt_builder import PromptBuilder, search_note
+from app.rag.query_parser import parse_conversation
+from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +63,19 @@ class Answer:
     text: str
     products: list[RetrievedProduct] = field(default_factory=list)
     ok: bool = True  # False = fallback text was used
+    search: Optional[SearchResult] = None
+
+    @property
+    def product_ids(self) -> list[str]:
+        return [pid for p in self.products for pid in p.product_ids]
+
+    def log_fields(self) -> dict:
+        fields: dict = {"product_ids": self.product_ids}
+        if self.search and self.search.filtered and self.search.constraints and not self.search.constraints.is_empty():
+            fields["filters"] = self.search.constraints.as_dict()
+            if self.search.relaxed:
+                fields["relaxed"] = list(self.search.relaxed)
+        return fields
 
 
 class Orchestrator:
@@ -148,7 +162,7 @@ class Orchestrator:
 
         self.client.typing(customer, True)
         answer = self.answer(customer, question)
-        ctx.update(product_ids=[p.id for p in answer.products], llm_provider=self.llm.name)
+        ctx.update(answer.log_fields(), llm_provider=self.llm.name)
         self.store.add_message(customer, "user", question)
         if self._safe_send(customer, answer.text, ctx):
             self.store.add_message(customer, "assistant", answer.text)
@@ -170,21 +184,23 @@ class Orchestrator:
     # -- RAG -----------------------------------------------------------------------------------
     def answer(self, customer: str, question: str) -> Answer:
         history = self.store.recent_history(customer, self.history_turns)
-        previous_user = next((t for r, t in reversed(history) if r == "user"), "")
+        previous_users = [t for r, t in history if r == "user"]
+        previous_user = previous_users[-1] if previous_users else ""
         # follow-ups ("cái đó giá sao?") carry little product signal: search with the previous user turn too
         query = f"{previous_user}\n{question}" if previous_user else question
+        constraints = parse_conversation(question, previous_users)
         try:
-            products = self.retriever.search(query, self.top_k)
+            result = self.retriever.retrieve(query, self.top_k, constraints)
         except Exception:
             log.exception("retrieval failed")
             return Answer(FALLBACK_TEXT, ok=False)
-        messages = self.prompts.build(question, products, history)
+        messages = self.prompts.build(question, result.products, history, note=search_note(result))
         try:
             raw = self.llm.chat(messages)
         except LLMError as exc:
             log.warning("llm failed, sending fallback", extra={"llm_provider": exc.provider, "error": exc.kind})
-            return Answer(FALLBACK_TEXT, products, ok=False)
-        return Answer(self.formatter.format(raw), products)
+            return Answer(FALLBACK_TEXT, result.products, ok=False, search=result)
+        return Answer(self.formatter.format(raw), result.products, search=result)
 
     # -- helpers ---------------------------------------------------------------------------------
     def _bot_active(self, customer: str) -> bool:

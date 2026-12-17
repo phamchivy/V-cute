@@ -28,7 +28,8 @@ embedding:                 # model files: EMBEDDING_MODEL_PATH (BAAI/bge-m3, 102
 
 retrieval:
   collection: hungphat_products
-  top_k: 6                 # dense scores are close on long questions; 4 missed relevant items (P1: filters/rerank)
+  mode: filtered           # filtered: hard filters (price/size/colour/category/features) + bge-m3 ranking; dense: Chroma only
+  top_k: 6                 # product lines (size variants of one line count once)
 
 conversation:
   history_turns: 5         # last N user+assistant turns sent to the LLM

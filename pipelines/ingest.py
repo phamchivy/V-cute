@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Protocol, Sequence
 
 from app.config import get_settings
-from app.data.schema import Product, load_products
+from app.data.schema import INDEX_SCHEMA_VERSION, Product, load_products
 from app.logging_setup import setup_logging
 from app.rag.chroma_retriever import open_client
 
@@ -50,6 +50,7 @@ def build_index(
             "hnsw:space": "cosine",
             "embedding_model": embedder.name,
             "embedding_dim": embedder.dim,
+            "schema_version": INDEX_SCHEMA_VERSION,
             "built_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         },
         embedding_function=None,  # we always pass our own embeddings

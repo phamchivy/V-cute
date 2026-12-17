@@ -5,7 +5,7 @@ import pytest
 from werkzeug.serving import make_server
 
 from app.main import create_app
-from app.rag.chroma_retriever import ChromaRetriever
+from app.rag.filtered_retriever import FilteredRetriever
 from app.services import build_services
 from scripts import simulate_chat as sim
 from tests.conftest import APP_SECRET
@@ -17,7 +17,7 @@ def live(settings, chroma_index, fake_embedder):
     sink = sim.Sink(0, settings.fb_graph_api_version)
     settings = settings.model_copy(update={"fb_graph_api_url": f"http://127.0.0.1:{sink.port}"})
     path, name = chroma_index
-    services = build_services(settings, retriever=ChromaRetriever(path, name, fake_embedder), llm=FakeLLM())
+    services = build_services(settings, retriever=FilteredRetriever(path, name, fake_embedder), llm=FakeLLM())
     services.warmup()
     app = create_app(settings, services, warmup=False)
     server = make_server("127.0.0.1", 0, app, threaded=True)

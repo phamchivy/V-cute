@@ -135,6 +135,9 @@ APP_TAG=<previous-tag> docker compose up -d app
 - If the release changed the index format or embedding model, also re-run `ingest` with the image you roll back to,
   then `docker compose restart app`.
 - `state.db` schema is append-only in P0 (tables created if missing), so rollback needs no DB step.
+- **Index schema version.** The index stores filter metadata (price, size, category, colours, features) and a
+  `schema_version`. A release that raises it (P0.5: version 2) needs `ingest` before the new app becomes ready: the
+  app refuses an older index (`/ready` 503 with `index:false`, log `index schema v1 < v2; re-run ...`).
 
 ## 9. Local check without Facebook
 
@@ -157,7 +160,7 @@ recreate the app: with the mock URL the bot answers into the void and customers 
 |---|---|
 | Meta "callback URL could not be validated" | tunnel up? `FB_VERIFY_TOKEN` identical? `curl "https://host/webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=1"` must print `1` |
 | Webhook POSTs get 403 | wrong `FB_APP_SECRET` (logs: `webhook signature rejected`) |
-| `/ready` 503, `index:false` | run ingest; restart app; model dimension mismatch is logged at warm-up |
+| `/ready` 503, `index:false` | run ingest; restart app; model dimension mismatch and an old index schema are logged at warm-up |
 | `/ready` 503, `llm:false` | `GLM_BASE_URL` must end with `/v1`; key; gateway reachable from the container |
 | Bot silent for one customer | paused (`outcome: paused` in logs) — staff replied, customer asked for staff, or a Page automation; send `#bot on` |
 | Answers are "hệ thống đang bận" | LLM errors/timeouts (`llm failed, sending fallback` in logs) |

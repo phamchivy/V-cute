@@ -16,6 +16,10 @@ from typing import Any, Iterable, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from unidecode import unidecode
 
+from app.data import attributes as attr
+
+# bump when the index metadata changes: the filtered retriever refuses older indexes ("re-run ingest")
+INDEX_SCHEMA_VERSION = 2
 
 class Product(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -34,11 +38,29 @@ class Product(BaseModel):
     weight: str = ""
     description: str = ""
     url: str = ""
+    family: str = ""  # product line shared by the size variants; derived from the id when empty
 
     def price_text(self) -> str:
-        if self.price is None:
-            return "liên hệ"
-        return f"{self.price:,}".replace(",", ".") + "đ"
+        return attr.format_price(self.price)
+
+    # -- normalised attributes used for filtering (app/data/attributes.py) --
+    def size_inch(self) -> Optional[float]:
+        return attr.size_inch(self.size)
+
+    def weight_kg(self) -> Optional[float]:
+        return attr.weight_kg(self.weight)
+
+    def family_id(self) -> str:
+        return self.family or attr.family_id(self.id, self.size_inch())
+
+    def family_name(self) -> str:
+        return attr.family_name(self.name)
+
+    def category_group(self) -> str:
+        return attr.category_group(self.category, self.name)
+
+    def material_groups(self) -> set[str]:
+        return attr.material_groups(self.category, self.material)
 
     def to_document(self) -> str:
         """Vietnamese text used as retrieval document and as LLM context."""
@@ -73,7 +95,10 @@ class Product(BaseModel):
         return f"{self.to_document()}\n{unidecode(key)}"
 
     def to_metadata(self) -> dict[str, Any]:
-        """Flat metadata for Chroma (str/int/float/bool only, no None)."""
+        """Flat metadata for Chroma (str/int/float/bool only, no None).
+
+        Display fields (enough to rebuild the Product) + normalised filter fields. Lists are joined with "|".
+        """
         meta: dict[str, Any] = {
             "id": self.id,
             "name": self.name,
@@ -82,12 +107,31 @@ class Product(BaseModel):
             "brand": self.brand,
             "size": self.size,
             "material": self.material,
-            "colors": ", ".join(self.colors),
+            "colors": attr.join_list(self.colors),
+            "features": attr.join_list(self.features),
+            "dimensions": self.dimensions,
+            "weight": self.weight,
+            "description": self.description,
             "url": self.url,
+            # filter fields
+            "family": self.family_id(),
+            "family_name": self.family_name(),
+            "category_group": self.category_group(),
+            "materials": attr.join_list(sorted(self.material_groups())),
+            "feature_keys": attr.join_list(sorted(attr.feature_keys(*self.features, self.name, self.subcategory))),
         }
         if self.price is not None:
             meta["price"] = self.price
+        if self.size_inch() is not None:
+            meta["size_inch"] = self.size_inch()
+        if self.weight_kg() is not None:
+            meta["weight_kg"] = self.weight_kg()
         return meta
+
+    @classmethod
+    def from_metadata(cls, meta: dict[str, Any]) -> "Product":
+        fields = {k: v for k, v in meta.items() if k in cls.model_fields and k not in ("colors", "features")}
+        return cls(**fields, colors=attr.split_list(meta.get("colors")), features=attr.split_list(meta.get("features")))
 
 
 def parse_price(value: Any) -> Optional[int]:

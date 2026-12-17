@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from app.data.schema import INDEX_SCHEMA_VERSION
 from app.rag.chroma_retriever import open_client
 from pipelines.ingest import build_index
 
@@ -19,6 +20,9 @@ def test_build_index_from_fixture(chroma_index, fake_embedder, products):
     assert col.count() == len(products)
     assert col.metadata["hnsw:space"] == "cosine"
     assert col.metadata["embedding_model"] == fake_embedder.name
+    assert col.metadata["schema_version"] == INDEX_SCHEMA_VERSION
+    meta = col.get(ids=["UZO-6101-20"])["metadatas"][0]
+    assert meta["price"] == 790000 and meta["size_inch"] == 20 and meta["category_group"] == "vali"
     metas, dists = _query(path, name, fake_embedder, "balo laptop 15.6 inch")
     assert metas[0]["id"] == "MC-M602"
     assert 0 <= dists[0] < 1  # cosine distance

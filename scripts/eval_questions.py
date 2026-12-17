@@ -45,18 +45,23 @@ def main(argv: list[str] | None = None) -> int:
         for item in items:
             turns = item.get("turns") or [item["question"]]
             customer = f"eval-{item['id']}"
-            lines.append(f"## {item['id']}")
-            lines.append(f"_Expect: {item.get('expect', '')}_\n")
+            block = [f"## {item['id']}", f"_Expect: {item.get('expect', '')}_\n"]
             for q in turns:
                 t = time.monotonic()
                 answer = orch.answer(customer, q)
                 store.add_message(customer, "user", q)
                 store.add_message(customer, "assistant", answer.text)
-                ids = ", ".join(pr.id for pr in answer.products)
-                lines.append(f"**Khách:** {q}\n")
-                lines.append(f"**Bot** ({time.monotonic() - t:.1f}s{'' if answer.ok else ', FALLBACK'}; sản phẩm: {ids}):\n")
-                lines.append(answer.text + "\n")
-            print("\n".join(lines[-(3 * len(turns) + 2):]), flush=True)
+                block.append(f"**Khách:** {q}\n")
+                search = answer.search
+                if search and search.filtered and search.constraints and search.constraints.filters():
+                    relaxed = f" (không khớp, nới: {', '.join(search.relaxed)})" if search.relaxed else ""
+                    complete = ", đủ hết" if search.complete else ""
+                    block.append(f"_Bộ lọc: {search.constraints.describe()}{relaxed}{complete}_\n")
+                ids = ", ".join(answer.product_ids)
+                block.append(f"**Bot** ({time.monotonic() - t:.1f}s{'' if answer.ok else ', FALLBACK'}; sản phẩm: {ids}):\n")
+                block.append(answer.text + "\n")
+            lines.extend(block)
+            print("\n".join(block), flush=True)
         services.shutdown()
     if args.out:
         Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")

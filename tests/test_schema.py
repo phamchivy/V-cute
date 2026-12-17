@@ -73,3 +73,16 @@ def test_duplicate_ids_rejected(tmp_path):
     path.write_text(json.dumps([{"id": "A", "name": "x"}, {"id": "A", "name": "y"}]), encoding="utf-8")
     with pytest.raises(ValueError, match="duplicate"):
         load_products(path)
+
+
+def test_metadata_round_trip_and_filter_fields(products):
+    for p in products:
+        meta = p.to_metadata()
+        assert Product.from_metadata(meta).model_dump(exclude={"family"}) == p.model_dump(exclude={"family"})
+    meta = next(p for p in products if p.id == "HP-2103-20").to_metadata()
+    assert meta["family"] == "HP-2103" and meta["family_name"] == "Vali nhựa Hùng Phát 2103"
+    assert meta["size_inch"] == 20 and meta["weight_kg"] == 3.0 and meta["price"] == 1190000
+    assert meta["category_group"] == "vali" and meta["materials"] == "abs|nhua|pc"
+    assert meta["colors"] == "Xanh navy|Hồng pastel|Xám bạc" and "tsa" in meta["feature_keys"].split("|")
+    balo = next(p for p in products if p.id == "MC-M602").to_metadata()
+    assert "size_inch" not in balo and balo["family"] == "MC-M602" and "laptop" in balo["feature_keys"]

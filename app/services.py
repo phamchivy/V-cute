@@ -16,6 +16,7 @@ from app.core.state_store import StateStore
 from app.llm.base import LLMClient
 from app.llm.factory import build_llm
 from app.rag.chroma_retriever import ChromaRetriever
+from app.rag.filtered_retriever import FilteredRetriever
 from app.rag.prompt_builder import PromptBuilder
 from app.rag.retriever import Retriever
 
@@ -120,7 +121,12 @@ def build_services(
                 max_seq_length=emb_cfg.get("max_seq_length", 512),
                 normalize=emb_cfg.get("normalize", True),
             )
-        retriever = ChromaRetriever(settings.chroma_path, models["retrieval"]["collection"], embedder)
+        retrieval = models["retrieval"]
+        mode = retrieval.get("mode", "filtered")
+        if mode not in ("filtered", "dense"):
+            raise ValueError(f"retrieval.mode must be filtered or dense, got {mode!r}")
+        cls = FilteredRetriever if mode == "filtered" else ChromaRetriever
+        retriever = cls(settings.chroma_path, retrieval["collection"], embedder)
     llm = llm or build_llm(settings, models)
     orchestrator = Orchestrator(
         settings, store, client, retriever, llm, PromptBuilder(settings.prompts_dir),
