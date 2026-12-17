@@ -45,3 +45,52 @@ If blocked (missing info, failing infra), write the blocker under the task and s
 
 ## P1 (not now)
 Hybrid search with metadata filters (price/size/category), rerank, eval metrics, harness/agent, observability stack.
+
+# V-cute — P0.5 plan (before first release)
+
+Append to `docs/PLAN.md`. Same rules as P0: one commit per task, pytest green before ticking, report in `docs/reports/P0.5-X.md`.
+Goal: answers correct on price / size / colour / category questions, consistent V-Cute persona, measurable eval. No new services.
+
+## P0.5-1 Constraint parsing + filtered retrieval
+- [ ] `app/rag/query_parser.py`: rule-based (regex + `unidecode`) extraction from the current message (+ previous user turn for follow-ups):
+  - price: "dưới 800k", "tầm 1tr5", "2 triệu", "từ 1-2 triệu", "rẻ nhất" → `price_min/price_max/sort`
+  - size: "20 inch", "24in", "size 28", "18\"" → `size_inch`
+  - colour: normalised list (hồng ⊇ hồng pastel, hồng đào; đen; xanh navy ...) → `colors`
+  - category: vali / balo / túi (+ vali nhựa / vali vải) → `category`, `material`
+  - features: TSA, laptop, USB, chống sốc → `features`
+  - Returns `QueryConstraints` (all optional). Unit tests with ≥ 30 phrasings incl. no-diacritics and typos.
+- [ ] `app/rag/filtered_retriever.py` (implements `Retriever`): load all products from the index metadata (or `DATA_PATH`) once;
+  hard-filter in Python by constraints → rank survivors with bge-m3 similarity → top_k.
+  If filters leave 0 items: return the closest items by relaxing one constraint at a time and flag `relaxed=<which>` so the prompt says clearly "không có X, gần nhất là Y".
+- [ ] Group size variants of one product line (same family/model code) into one context entry listing every size with its own price, dimensions, weight, colours.
+- [ ] Ingest stores the metadata needed for filtering (price int, size int, category, material, colours list as joined string, features).
+- Done when: eval q04 lists Pika 18" 590k and UZO 20" 790k; q29 lists 2103 (Hồng pastel) and UZO (Hồng đào); q06 lists only TSA products.
+
+## P0.5-2 V-Cute persona + output guard
+- [ ] Rewrite `config/prompts/system_prompt.txt`: V-Cute is a friendly, cute **female shop assistant** of Hùng Phát.
+  - Self: "em". Customer: "anh/chị" by default; switch to "bạn" only if the customer uses it. Never "khách iu", "bố mẹ", "V-CUTE nè" in every message.
+  - Warm, soft, easy to read: may use "ạ", "nha", "nè", "dạ". No teencode ("zị", "nì", "hem", "thui", "lun", "đóa"), no "hihi" spam, max 2 emoji per message, no English words.
+  - ≤ 120 words, max 3 products, each: name – price – 2-3 key points; one link at most; end with one short question.
+  - Only facts from context; never claim "all / none / cheapest" unless the context says the list is complete for that filter.
+- [ ] `max_tokens` lowered to fit ~120 words; keep thinking off.
+- [ ] `app/rag/answer_guard.py`: every price (đ / k / triệu) and size in the answer must exist in the context products; also flag ASCII English words outside product names. On violation: regenerate once with a correction note; if still bad, send the safe templated answer (product list from context).
+- Done when: unit tests for the guard pass; eval answers follow the persona rules (checked by the scorer below).
+
+## P0.5-3 Eval with scoring
+- [ ] Add ~12 constraint questions to `tests/eval/questions.yaml` (budget, colour, size, category, combos, "rẻ nhất", "nhẹ nhất", none-exists cases).
+- [ ] Each question gets machine-checkable expectations: `must_mention` (product ids/names), `must_not_mention`, `must_not_claim` (e.g. "không có vali dưới").
+- [ ] `scripts/eval_questions.py --score`: prints per-question PASS/FAIL + totals, persona checks (word count, emoji count, banned words), latency p50/p95. Output to `docs/reports/P0.5-eval.md`.
+- Done when: ≥ 90 % PASS on the fixture; every FAIL explained in the report.
+
+## P0.5-4 Latency visibility
+- [ ] Log per answer: `embed_ms`, `retrieve_ms`, `llm_ms`, `prompt_tokens`, `completion_tokens` (from API usage if present), `model` as returned by the API, `retries`.
+- [ ] Summarise p50/p95 per stage in the eval report.
+
+## P0.5-5 Packaging & hand-off
+- [ ] Dockerfile: `ARG TORCH_INDEX_URL` (empty = default index). When set, install `torch` from it first, then the rest. Move torch out of the main lock into `requirements-torch.txt`. Document both CUDA (default) and CPU builds in `docs/DEPLOY.md`.
+- [ ] `scripts/export_release.sh`: `git archive` + `git bundle create` of the branch into `WP/vcute-release/` (no `.venv`, `models/`, `data/`, `state/`, `.env`).
+- [ ] Clean the dev server: stop the container, delete `state/state.db` and the old image `vcute-app:p0-5`.
+
+## P0.5-6 Real data (only when real crawled data is in WP)
+- [ ] Ingest the real data; fix `load_products` mapping for any field the crawler produces differently; tests for the mapping.
+- [ ] Re-run the scored eval on real data (questions that reference fixture-only products are skipped or rewritten).
