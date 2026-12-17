@@ -10,6 +10,7 @@ from app.rag.retriever import RetrievedProduct
 SECTION = "[PRODUCT_RECOMMENDATION]"
 NO_PRODUCTS = "(Không tìm thấy sản phẩm nào khớp trong kho dữ liệu của shop.)"
 ROLE_MAP = {"user": "user", "assistant": "assistant", "staff": "assistant"}
+STAFF_PREFIX = "[Tin nhắn do nhân viên shop gửi, không phải V-CUTE]"
 
 
 def _load_section(text: str, section: str) -> str:
@@ -38,7 +39,9 @@ class PromptBuilder:
         messages: list[Message] = [{"role": "system", "content": self.system_prompt}]
         for role, text in history:
             if role in ROLE_MAP and text:
-                messages.append({"role": ROLE_MAP[role], "content": text})
+                # staff replies are labelled so the model does not take over the staff persona
+                content = f"{STAFF_PREFIX} {text}" if role == "staff" else text
+                messages.append({"role": ROLE_MAP[role], "content": content})
         user = self.template.format(
             system_prompt="",  # older templates had this placeholder; the system prompt now has its own message
             retrieved_products=self.format_products(products),

@@ -25,6 +25,21 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     @app.get("/health")
     def health():
+        """Liveness: the process answers HTTP."""
         return jsonify(status="ok")
 
+    @app.get("/ready")
+    def ready():
+        """Readiness: 503 until index + embedding model are loaded and the LLM is reachable."""
+        checks = services.readiness()
+        ok = all(checks.values())
+        return jsonify(status="ready" if ok else "not_ready", checks=checks), 200 if ok else 503
+
     return app
+
+
+def shutdown_app(app: Flask, timeout: float = 25.0) -> None:
+    """Drain queued events (called from gunicorn's worker_exit on SIGTERM)."""
+    services = app.extensions.get("vcute")
+    if services is not None:
+        services.shutdown(timeout=timeout)

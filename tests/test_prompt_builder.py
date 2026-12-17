@@ -1,4 +1,4 @@
-from app.rag.prompt_builder import NO_PRODUCTS, PromptBuilder
+from app.rag.prompt_builder import NO_PRODUCTS, STAFF_PREFIX, PromptBuilder
 from app.rag.retriever import RetrievedProduct
 
 
@@ -10,6 +10,7 @@ def test_build_messages_with_history_and_products():
     assert msgs[0]["role"] == "system" and "V-CUTE" in msgs[0]["content"]
     assert [m["role"] for m in msgs[1:4]] == ["user", "assistant", "assistant"]
     assert msgs[1]["content"] == "vali 20 inch"
+    assert msgs[3]["content"] == f"{STAFF_PREFIX} Em là nhân viên ạ"  # staff labelled, not impersonated
     last = msgs[-1]
     assert last["role"] == "user"
     assert "cái đó giá bao nhiêu?" in last["content"]

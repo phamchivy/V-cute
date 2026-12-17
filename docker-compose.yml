@@ -1,0 +1,83 @@
+# V-cute services. Values come from .env (also used by the app).
+#
+#   docker compose build                              # image ${APP_IMAGE}:${APP_TAG}
+#   docker compose --profile tools run --rm ingest    # build the Chroma index into ./data
+#   docker compose up -d                              # app
+#   docker compose --profile deploy up -d             # app + cloudflared tunnel
+#   docker compose --profile local up -d ollama       # optional local LLM (LLM_ACTIVE=local)
+#
+# Before the first run: mkdir -p data state  (bind mounts must be writable by APP_UID:APP_GID)
+name: vcute
+
+x-app-image: &app_image ${APP_IMAGE:-vcute-app}:${APP_TAG:-dev}
+
+x-app-env: &app_env
+  EMBEDDING_MODEL_PATH: /app/models/bge-m3
+  CHROMA_PATH: /app/data/chroma
+  STATE_DB_PATH: /app/state/state.db
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        BASE_IMAGE: ${BASE_IMAGE:-python:3.10-slim}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+        PIP_TRUSTED_HOST: ${PIP_TRUSTED_HOST:-}
+    image: *app_image
+    env_file: .env
+    environment:
+      <<: *app_env
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    volumes:
+      - ./models:/app/models:ro
+      - ./data:/app/data
+      - ./state:/app/state
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # lets dev point FB_GRAPH_API_URL at a local mock sink
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+    stop_grace_period: 40s
+    restart: unless-stopped
+
+  ingest:
+    image: *app_image
+    profiles: ["tools"]
+    env_file: .env
+    environment:
+      <<: *app_env
+      DATA_PATH: /app/input/${INGEST_INPUT_FILE:-sample_products.json}
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    volumes:
+      - ./models:/app/models:ro
+      - ./data:/app/data
+      - ${INGEST_INPUT_DIR:-./tests/fixtures}:/app/input:ro
+    command: ["python", "-m", "pipelines.ingest"]
+    restart: "no"
+
+  tunnel:
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    profiles: ["deploy"]
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+
+  ollama:
+    image: ${OLLAMA_IMAGE:-ollama/ollama:latest}
+    profiles: ["local"]
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama:

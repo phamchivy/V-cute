@@ -1,0 +1,16 @@
+# Image = code only
+.git
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.env
+models/
+data/
+state/
+tests/
+docs/
+pipelines/crawl/
+*.md
+Dockerfile
+docker-compose.yml

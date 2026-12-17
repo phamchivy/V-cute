@@ -26,3 +26,7 @@ class Retriever(ABC):
 
     def warmup(self) -> None:
         """Load heavy resources ahead of the first request (optional)."""
+
+    def status(self) -> dict[str, bool]:
+        ready = self.is_ready()
+        return {"index": ready, "model": ready}

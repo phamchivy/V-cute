@@ -10,6 +10,7 @@ from app.core import orchestrator as orch
 from app.llm.base import LLMClient, LLMError
 from app.main import create_app
 from app.rag.chroma_retriever import ChromaRetriever
+from app.rag.prompt_builder import STAFF_PREFIX
 from app.services import build_services
 from tests.conftest import CUSTOMER, PAGE, SEND_URL, post_event
 
@@ -160,7 +161,7 @@ def test_admin_echo_pauses_and_hash_bot_on_resumes(bot):
     assert bot.services.store.get_sender(CUSTOMER).paused_until is None
     assert len(bot.say("vali 28 inch")) == 1
     # staff message is part of the history the LLM sees
-    assert any(m["content"] == "Dạ em là nhân viên, em hỗ trợ chị ạ" for m in bot.llm.calls[-1])
+    assert any(m["content"] == f"{STAFF_PREFIX} Dạ em là nhân viên, em hỗ trợ chị ạ" for m in bot.llm.calls[-1])
 
 
 def test_own_echo_does_not_pause(bot):

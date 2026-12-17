@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -41,6 +42,14 @@ class Services:
         # late-bound so the handler can be replaced after construction (tests)
         self.dispatcher = SenderDispatcher(lambda ev: self.handler(ev), max_workers=self.settings.worker_threads)
 
+    def readiness(self) -> dict[str, bool]:
+        """Components behind /ready: index loaded, model loaded, LLM reachable, state DB usable."""
+        status = self.retriever.status() if self.retriever else {"index": False, "model": False}
+        llm_ping = self.extras.get("llm_ping")
+        status["llm"] = bool(llm_ping and llm_ping())
+        status["state_db"] = self.store.ping()
+        return status
+
     def warmup(self) -> None:
         """Load the embedding model and open the index (slow: ~20 s for bge-m3)."""
         if self.retriever is None:
@@ -63,6 +72,29 @@ class Services:
 
 def _log_only_handler(event: IncomingEvent) -> None:
     log.info("event received (no handler wired)", extra={"kind": event.kind, "mid": event.mid})
+
+
+class CachedPing:
+    """LLM reachability for /ready without hitting the gateway on every probe."""
+
+    def __init__(self, llm: LLMClient, ok_ttl_s: float = 60, fail_ttl_s: float = 10, clock: Callable[[], float] = time.monotonic):
+        self.llm = llm
+        self.ok_ttl_s = ok_ttl_s
+        self.fail_ttl_s = fail_ttl_s
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._value = False
+        self._expires = 0.0
+
+    def __call__(self) -> bool:
+        with self._lock:
+            now = self._clock()
+            if now >= self._expires:
+                self._value = bool(self.llm.ping())
+                self._expires = now + (self.ok_ttl_s if self._value else self.fail_ttl_s)
+                if not self._value:
+                    log.warning("llm not reachable", extra={"llm_provider": self.llm.name})
+            return self._value
 
 
 def build_services(
@@ -95,5 +127,7 @@ def build_services(
         history_turns=models.get("conversation", {}).get("history_turns", 5),
         top_k=models["retrieval"].get("top_k", 4),
     )
-    return Services(settings=settings, store=store, client=client, retriever=retriever, llm=llm,
-                    orchestrator=orchestrator, handler=handler)
+    services = Services(settings=settings, store=store, client=client, retriever=retriever, llm=llm,
+                        orchestrator=orchestrator, handler=handler)
+    services.extras["llm_ping"] = CachedPing(llm)
+    return services

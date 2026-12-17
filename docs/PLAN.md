@@ -32,9 +32,9 @@ If blocked (missing info, failing infra), write the blocker under the task and s
 - Done when: end-to-end test (fake payload → mocked Send API) shows a product-grounded answer; follow-up question uses history; pause/resume flows pass.
 
 ## P0-5 Packaging & ops
-- [ ] Dockerfile (ARG BASE_IMAGE, ARG PIP_INDEX_URL, same python minor as dev, non-root, PYTHONUTF8=1), `.dockerignore`.
-- [ ] `docker-compose.yml`: `app` (volumes models/ data/ state/, healthcheck), `tunnel` (cloudflared, deploy only), `ingest` (profile tools), `ollama` (profile local).
-- [ ] `/health`, `/ready`; JSON logging; graceful SIGTERM.
+- [x] Dockerfile (ARG BASE_IMAGE, ARG PIP_INDEX_URL, same python minor as dev, non-root, PYTHONUTF8=1), `.dockerignore`.
+- [x] `docker-compose.yml`: `app` (volumes models/ data/ state/, healthcheck), `tunnel` (cloudflared, deploy only), `ingest` (profile tools), `ollama` (profile local).
+- [x] `/health`, `/ready`; JSON logging; graceful SIGTERM.
 - Done when: `docker compose build` (with Harbor/Nexus args) + `run --rm ingest` + `up app` → `/ready` 200; fake webhook POST to container works.
 
 ## P0-6 Local E2E & deploy notes

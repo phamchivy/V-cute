@@ -72,3 +72,9 @@ class ChromaRetriever(Retriever):
             meta = dict(meta or {})
             out.append(RetrievedProduct(id=pid, name=str(meta.get("name", pid)), score=1.0 - float(dist), document=doc or "", metadata=meta))
         return out
+
+    def status(self) -> dict[str, bool]:
+        return {
+            "index": self._collection is not None and self._count > 0 and self.last_error is None,
+            "model": bool(self.embedder.loaded),
+        }
