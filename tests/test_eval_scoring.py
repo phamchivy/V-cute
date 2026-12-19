@@ -70,7 +70,8 @@ def test_persona_counts():
     p = sc.persona(text, english=["sure"])
     assert (p.emoji, p.products, p.links, p.banned, p.ends_with_question) == (4, 4, 2, ["khách iu", "hihi"], True)
     assert p.failures() == ["4 emoji > 2", "4 product lines > 3", "2 links > 1", "banned: khách iu, hihi", "English: sure"]
-    assert sc.persona("chữ " * 121).failures() == ["121 words > 120"]
+    assert sc.persona("chữ " * 130).failures() == []  # P0.6-4: limit 130
+    assert sc.persona("chữ " * 131).failures() == ["131 words > 130"]
     assert not sc.persona("Dạ vali hẻm nhỏ, lùn ạ.").banned  # "hẻm"/"lùn" are words, not teencode
     assert not sc.persona("Dạ vâng ạ.").ends_with_question
 

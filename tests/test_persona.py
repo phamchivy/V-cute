@@ -97,3 +97,37 @@ def test_fix_address_leaves_the_rest_alone():
     named = 'Mẫu Balo Anh Đào và câu "chị ơi" là ví dụ, anh xem nha'
     assert fix_address(named, "anh/chị", ["Balo Anh Đào"]) == 'Mẫu Balo Anh Đào và câu "chị ơi" là ví dụ, anh/chị xem nha'
     assert fix_address("Dạ anh Tuấn bên kho sẽ gọi lại", "anh/chị") == "Dạ anh Tuấn bên kho sẽ gọi lại"  # a name
+
+
+# -- P0.6-4 template leaks and length ----------------------------------------------------------------------
+from app.rag.persona import MAX_WORDS, trim_words, word_count  # noqa: E402
+
+
+def test_q40_template_leak_is_rewritten():
+    q40 = ("Dạ rất tiếc shop em hiện không có vali size 32 inch ạ.\n"
+           "Dạ khác yêu cầu của anh/chị ở chỗ size chỉ đến 28 inch thôi ạ. Anh/chị đi mấy ngày ạ?")
+    out = tidy(q40)
+    assert "khác yêu cầu" not in out
+    assert out.split("\n")[1] == "Điểm khác là size chỉ đến 28 inch thôi ạ. Anh/chị đi mấy ngày ạ?"
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("Mẫu này khác yêu cầu ở chỗ màu đen thôi ạ.", "Điểm khác là màu đen thôi ạ."),
+    ("Dạ, sản phẩm này khác với yêu cầu của bạn là không có khóa TSA ạ.", "Điểm khác là không có khóa TSA ạ."),
+    ("Theo kết quả tra cứu, shop có 2 mẫu ạ.", "Shop có 2 mẫu ạ."),
+    ("Dạ theo kết quả tra cứu toàn bộ kho thì shop có 2 mẫu ạ.", "Dạ shop có 2 mẫu ạ."),
+    ("Dạ mẫu này đẹp lắm ạ.\nhttps://hungphat.example/a", "Dạ mẫu này đẹp lắm ạ.\nhttps://hungphat.example/a"),
+])
+def test_prompt_wording_does_not_reach_the_customer(raw, expected):
+    assert tidy(raw) == expected
+
+
+def test_trim_words_keeps_opening_and_question():
+    long = "Dạ chào anh/chị ạ.\n" + "\n".join(f"• Mẫu {i}: " + "rất bền và nhẹ, " * 12 for i in range(4)) + "\nAnh/chị thích mẫu nào ạ?"
+    assert word_count(long) > MAX_WORDS
+    out = trim_words(long)
+    assert word_count(out) <= MAX_WORDS
+    assert out.startswith("Dạ chào anh/chị ạ.\n• Mẫu 0") and out.endswith("Anh/chị thích mẫu nào ạ?")
+    assert trim_words("Dạ ngắn thôi ạ.") == "Dạ ngắn thôi ạ."
+    one = " ".join(["chữ."] * 200)
+    assert word_count(trim_words(one)) <= MAX_WORDS

@@ -55,8 +55,9 @@ def _filter_note(result: SearchResult) -> str:
         dropped = ", ".join(FILTER_LABELS[name] for name in result.relaxed)
         return (
             f"KẾT QUẢ TRA CỨU TOÀN BỘ KHO: shop KHÔNG có sản phẩm nào đúng yêu cầu ({wanted}). "
-            f"Các sản phẩm dưới đây là gần nhất (không đúng về: {dropped}). Hãy nói rõ với khách là shop không có "
-            "mẫu đúng yêu cầu, rồi giới thiệu mẫu gần nhất và nói rõ nó khác yêu cầu ở điểm nào."
+            f"Các sản phẩm dưới đây là mẫu gần nhất, khác ở: {dropped}. Nói tự nhiên như người bán hàng, ví dụ: "
+            "\"Dạ shop chưa có vali 32 inch ạ, size lớn nhất bên em là 28 inch nè\", rồi giới thiệu mẫu gần nhất. "
+            "Không viết các cụm \"khác yêu cầu\", \"không đúng về\", \"yêu cầu của anh/chị\"."
         )
     if result.complete:
         note = (

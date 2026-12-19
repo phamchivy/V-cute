@@ -16,7 +16,7 @@ from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
 from app.rag.answer_guard import AnswerGuard, correction_note, safe_answer
 from app.rag.comparison import compute_facts
-from app.rag.persona import address_form, fix_address, self_identification, tidy
+from app.rag.persona import address_form, fix_address, self_identification, tidy, trim_words
 from app.rag.prompt_builder import PromptBuilder, search_note
 from app.rag.query_parser import parse_conversation
 from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
@@ -107,7 +107,7 @@ class Answer:
     products: list[RetrievedProduct] = field(default_factory=list)
     ok: bool = True  # False = fallback text was used
     search: Optional[SearchResult] = None
-    guard: str = "ok"  # ok | regenerated | template
+    guard: str = "ok"  # ok | regenerated | trimmed | template
     problems: list[str] = field(default_factory=list)  # guard findings on the first answer: price | size | english
     raw: str = ""  # first model output, before formatting (eval diagnostics)
     stats: AnswerStats = field(default_factory=AnswerStats)
@@ -277,8 +277,13 @@ class Orchestrator:
             second = self._polish(self._complete(retry, stats), address, names)
         except LLMError:
             second = ""
-        if second and self.guard.check(second, result.products, customer_texts).ok:
+        second_report = self.guard.check(second, result.products, customer_texts) if second else None
+        if second_report and second_report.ok:
             answer.text, answer.guard = second, "regenerated"
+        elif second_report and second_report.kinds == ["length"]:
+            answer.text, answer.guard = trim_words(second), "trimmed"  # correct but long: shorten, keep the facts
+        elif report.kinds == ["length"]:
+            answer.text, answer.guard = trim_words(text), "trimmed"
         else:
             handoff = "promise" in report.kinds
             answer.text, answer.guard = safe_answer(result.products, address, result, handoff=handoff), "template"

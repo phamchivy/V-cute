@@ -32,6 +32,13 @@ _TEENCODE = {
 _TEENCODE_RE = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, _TEENCODE)) + r")(?!\w)", re.IGNORECASE)
 _PET_NAMES = re.compile(r"\b(?:khách iu|khách yêu|bạn iu|bạn yêu)\b", re.IGNORECASE)
 _NAME_NE = re.compile(r"\b(V-?CUTE)\s+nè\b", re.IGNORECASE)  # "em là V-Cute nè" -> "em là V-Cute"
+# prompt wording the model sometimes copies to the customer (P0.6-4, q40: "Dạ khác yêu cầu của anh/chị ở chỗ ...")
+_LEAK_DIFF = re.compile(
+    r"(?:\bdạ,?\s+)?(?:(?:mẫu|các mẫu|sản phẩm) (?:này|đó|trên) )?khác (?:với )?(?:yêu cầu|nhu cầu)(?: của [\w/]+)?"
+    r"(?: ở (?:chỗ|điểm)| là)(?: là)?:?\s*",
+    re.IGNORECASE,
+)
+_LEAK_LOOKUP = re.compile(r"\b(?:theo |dựa trên )?(?:phần )?kết quả tra cứu(?: toàn bộ kho)?(?: thì)?,?\s*(\w)", re.IGNORECASE)
 # emoji: pictographs, symbols, arrows, flags; with skin tones, variation selector 16 and ZWJ sequences
 _PICTO = "".join(f"{chr(a)}-{chr(b)}" for a, b in ((0x1F300, 0x1FAFF), (0x2600, 0x27BF), (0x2190, 0x21FF)))
 _PICTO += "".join(map(chr, (0x2B50, 0x2B55, 0x2934, 0x2935, 0x3030, 0x303D)))
@@ -146,6 +153,40 @@ def strip_emoji(text: str) -> str:
     return _EMOJI.sub("", text or "")
 
 
+def _sentence_case(text: str, start: int, repl: str) -> str:
+    before = text[:start].rstrip(" ")
+    at_start = not before or before[-1] in ".!?\n"
+    return repl[:1].upper() + repl[1:] if at_start and repl else repl
+
+
+MAX_WORDS = 130  # hard limit (P0.6-4); the prompt asks for 60-100, at most 120
+
+
+def word_count(text: str) -> int:
+    return len((text or "").split())
+
+
+def trim_words(text: str, limit: int = MAX_WORDS) -> str:
+    """Shorten a too-long answer without inventing anything: keep the first line and the closing question, drop the
+    lines (then sentences) just before the question until it fits."""
+    if word_count(text) <= limit:
+        return text
+    lines = [line for line in text.split("\n") if line.strip()]
+    question = lines.pop() if len(lines) > 1 and lines[-1].rstrip().endswith("?") else ""
+    while len(lines) > 1 and word_count("\n".join(lines + [question])) > limit:
+        lines.pop()
+    body = "\n".join(lines)
+    while word_count(body + " " + question) > limit:
+        sentences = re.split(r"(?<=[.!?])\s+", body)
+        if len(sentences) > 1:
+            body = " ".join(sentences[:-1])
+        else:
+            words = body.split()
+            body = " ".join(words[: max(limit - word_count(question), 1)]).rstrip(",;:") + "..."
+            break
+    return "\n".join(x for x in (body, question) if x)
+
+
 def tidy(text: str, address: str = DEFAULT_ADDRESS, max_emoji: int = MAX_EMOJI) -> str:
     def keep_case(word: str, repl: str) -> str:
         return repl[:1].upper() + repl[1:] if word[:1].isupper() else repl
@@ -154,6 +195,8 @@ def tidy(text: str, address: str = DEFAULT_ADDRESS, max_emoji: int = MAX_EMOJI) 
     text = _TEENCODE_RE.sub(lambda m: keep_case(m.group(1), _TEENCODE[m.group(1).lower()]), text)
     text = _PET_NAMES.sub(lambda m: keep_case(m.group(0), address), text)
     text = _NAME_NE.sub("V-Cute", text)
+    text = _LEAK_DIFF.sub(lambda m: _sentence_case(text, m.start(), "điểm khác là "), text)
+    text = _LEAK_LOOKUP.sub(lambda m: _sentence_case(text, m.start(), m.group(1)) or m.group(1), text)
     text = text.replace("~", "")
     seen = 0
 

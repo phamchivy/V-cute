@@ -345,3 +345,18 @@ def test_comparison_facts_in_prompt_and_wrong_claim_rewritten(bot):
     answer = bot.services.orchestrator.answer(CUSTOMER, "Vali vải hay vali nhựa nhẹ hơn?")
     assert "SỰ THẬT SO SÁNH" in bot.llm.calls[0][-1]["content"]
     assert answer.guard == "regenerated" and answer.problems == ["comparison"]
+
+
+def test_long_answer_is_rewritten_then_trimmed(bot):
+    long = "Dạ vali UZO 6101 size 20 inch giá 790.000đ ạ.\n" + "\n".join(["• Nhẹ, bền, đẹp, dễ kéo, nhiều màu xinh. " * 4] * 4) + "\nAnh/chị thích màu nào ạ?"
+    bot.llm.script = [long, long]
+    answer = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch màu vàng chanh")
+    assert answer.guard == "trimmed" and answer.problems == ["length"]
+    assert len(answer.text.split()) <= 130 and answer.text.endswith("Anh/chị thích màu nào ạ?")
+
+
+def test_relaxed_note_reads_naturally(bot):
+    bot.say("vali 32 inch có không?")
+    prompt = bot.llm.calls[-1][-1]["content"]
+    assert "Dạ shop chưa có vali 32 inch ạ, size lớn nhất bên em là 28 inch nè" in prompt
+    assert "nói rõ nó khác yêu cầu ở điểm nào" not in prompt

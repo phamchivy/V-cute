@@ -164,9 +164,9 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 - [x] Trip-length hint in the parser: 1–3 ngày → 18–20", 4–7 ngày / 1 tuần → 24", dài ngày / > 7 ngày / du học → 28". Use it as a soft ranking boost (not a hard filter); the first product shown must fit the need. Covers q23.
 
 ## P0.6-4 Tone and templates
-- [ ] Softer cute voice for a friendly female shop assistant: "dạ", "nha", "nè", "ạ" welcome; one light warm phrase allowed; ≤ 2 emoji; still no teencode, no pet names, no English.
-- [ ] Remove template leaks such as "Dạ khác yêu cầu của anh/chị ở chỗ…" (q40): relaxed-filter wording must read naturally.
-- [ ] Word limit 130 (guard + eval).
+- [x] Softer cute voice for a friendly female shop assistant: "dạ", "nha", "nè", "ạ" welcome; one light warm phrase allowed; ≤ 2 emoji; still no teencode, no pet names, no English.
+- [x] Remove template leaks such as "Dạ khác yêu cầu của anh/chị ở chỗ…" (q40): relaxed-filter wording must read naturally.
+- [x] Word limit 130 (guard + eval).
 
 ## P0.6-5 Shop info (only if `SHOP_INFO` is given)
 - [ ] Copy to `config/shop_info.md`; load into the system prompt as a "Thông tin cửa hàng" section; guard allows numbers that appear there.

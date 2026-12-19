@@ -139,3 +139,12 @@ def test_promise_note_and_handoff_template():
     assert text.split("\n")[0] == 'Dạ phần này em chưa hỗ trợ được ạ, anh/chị nhắn "gặp nhân viên" để nhân viên hỗ trợ trực tiếp nha.'
     assert text.split("\n")[1] == "Em gửi anh/chị các mẫu phù hợp ạ:"
     assert safe_answer([], "bạn", handoff=True).startswith("Dạ phần này em chưa hỗ trợ được ạ, bạn nhắn")
+
+
+def test_word_limit_130():
+    ok = "Dạ " + "mẫu UZO 6101 nhẹ " * 30  # 121 words
+    assert guard.check(ok, [UZO]).ok
+    long = "Dạ " + "mẫu UZO 6101 nhẹ " * 35  # 141 words
+    report = guard.check(long, [UZO])
+    assert report.kinds == ["length"] and report.words == 141
+    assert "quá 130 từ" in correction_note(report)

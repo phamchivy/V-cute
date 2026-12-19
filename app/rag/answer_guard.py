@@ -21,6 +21,7 @@ from typing import Iterable, Optional, Sequence
 from app.data import attributes as attr
 from app.data.attributes import fold
 from app.rag.comparison import check_claims, compute_facts
+from app.rag.persona import MAX_WORDS, word_count
 from app.rag.query_parser import price_amounts
 from app.rag.retriever import RetrievedProduct, SearchResult
 
@@ -94,15 +95,16 @@ class GuardReport:
     english: list[str] = field(default_factory=list)
     promises: list[str] = field(default_factory=list)  # kinds from PROMISES
     comparisons: list[str] = field(default_factory=list)  # claims the comparison facts contradict (P0.6-3)
+    words: int = 0  # set when the answer is longer than MAX_WORDS (P0.6-4)
 
     @property
     def ok(self) -> bool:
-        return not (self.bad_prices or self.bad_sizes or self.english or self.promises or self.comparisons)
+        return not self.kinds
 
     @property
     def kinds(self) -> list[str]:
         pairs = (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english), ("promise", self.promises),
-                 ("comparison", self.comparisons))
+                 ("comparison", self.comparisons), ("length", self.words))
         return [k for k, v in pairs if v]
 
     def problems(self) -> list[str]:
@@ -113,6 +115,8 @@ class GuardReport:
         if self.promises:
             out.append("hứa việc V-Cute không làm được (" + "; ".join(PROMISE_LABELS[k] for k in self.promises) + ")")
         out += self.comparisons
+        if self.words:
+            out.append(f"dài {self.words} từ, quá {MAX_WORDS} từ: viết ngắn lại, khoảng 80 từ")
         return out
 
 
@@ -155,8 +159,9 @@ class AnswerGuard:
         bad_sizes = sorted(s for s in _sizes(answer) if s not in allowed_sizes)
 
         vocabulary = re.findall(r"[^\W\d_]+", fold(context + "\n" + customer))
+        words = word_count(answer)
         return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary), promises(answer, self.shop_info),
-                           check_claims(answer, compute_facts(products)))
+                           check_claims(answer, compute_facts(products)), words if words > MAX_WORDS else 0)
 
 
 def correction_note(report: GuardReport) -> str:

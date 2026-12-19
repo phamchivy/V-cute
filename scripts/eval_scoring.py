@@ -22,7 +22,7 @@ from app.rag.persona import count_emoji, strip_emoji
 from app.rag.query_parser import price_amounts
 
 CHECK_KEYS = ("must_mention", "must_not_mention", "must_not_claim")
-MAX_WORDS, MAX_EMOJI, MAX_PRODUCTS, MAX_LINKS = 120, 2, 3, 1
+MAX_WORDS, MAX_EMOJI, MAX_PRODUCTS, MAX_LINKS = 130, 2, 3, 1  # P0.6-4: 130 words
 BANNED = ("khách iu", "khách yêu", "bạn iu", "bố mẹ", "hihi", "hehe", "zị", "dzị", "nì", "hem", "thui", "lun",
           "đóa", "khum", "hok", "nhoa", "v-cute nè")
 _BANNED_RE = [(w, re.compile(rf"(?<!\w){re.escape(w)}(?!\w)")) for w in BANNED]
