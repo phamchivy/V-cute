@@ -17,7 +17,8 @@ from app.llm.base import LLMClient
 from app.llm.factory import build_llm
 from app.rag.chroma_retriever import ChromaRetriever
 from app.rag.filtered_retriever import FilteredRetriever
-from app.rag.prompt_builder import PromptBuilder
+from app.rag.answer_guard import AnswerGuard
+from app.rag.prompt_builder import PromptBuilder, load_shop_info
 from app.rag.retriever import Retriever
 
 log = logging.getLogger(__name__)
@@ -128,8 +129,12 @@ def build_services(
         cls = FilteredRetriever if mode == "filtered" else ChromaRetriever
         retriever = cls(settings.chroma_path, retrieval["collection"], embedder)
     llm = llm or build_llm(settings, models)
+    shop_info = load_shop_info(settings.shop_info_path)
+    if shop_info:
+        log.info("shop info loaded", extra={"path": str(settings.shop_info_path), "chars": len(shop_info)})
     orchestrator = Orchestrator(
-        settings, store, client, retriever, llm, PromptBuilder(settings.prompts_dir),
+        settings, store, client, retriever, llm, PromptBuilder(settings.prompts_dir, shop_info),
+        guard=AnswerGuard(shop_info=shop_info),
         history_turns=models.get("conversation", {}).get("history_turns", 5),
         top_k=models["retrieval"].get("top_k", 4),
     )

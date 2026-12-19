@@ -77,10 +77,27 @@ def _filter_note(result: SearchResult) -> str:
     return note
 
 
+SHOP_INFO_HEADER = (
+    "THÔNG TIN CỬA HÀNG (nguồn duy nhất về bảo hành, đổi trả, giao hàng, hotline, địa chỉ, khuyến mãi; "
+    "chỉ nói những gì ghi ở đây, việc gì ở đây ghi là có thì em được nói là có):"
+)
+
+
+def load_shop_info(path: str | Path | None) -> str:
+    """Text of config/shop_info.md, or "" when there is none (then the bot says it has no such information)."""
+    if not path:
+        return ""
+    path = Path(path)
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+
+
 class PromptBuilder:
-    def __init__(self, prompts_dir: str | Path):
+    def __init__(self, prompts_dir: str | Path, shop_info: str = ""):
         prompts_dir = Path(prompts_dir)
         self.system_prompt = (prompts_dir / "system_prompt.txt").read_text(encoding="utf-8").strip()
+        self.shop_info = shop_info.strip()
+        if self.shop_info:
+            self.system_prompt += f"\n\n{SHOP_INFO_HEADER}\n{self.shop_info}"
         templates = (prompts_dir / "query_templates.txt").read_text(encoding="utf-8")
         self.template = _load_section(templates, SECTION)
 

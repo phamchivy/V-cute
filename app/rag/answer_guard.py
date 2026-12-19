@@ -1,7 +1,7 @@
 """Checks an answer against the products it was written from, before it is sent.
 
-- every price in the answer must be a price of a product in the context, an amount the customer wrote, or the
-  difference of two such amounts ("rẻ hơn 200.000đ", "còn dư 210.000đ");
+- every price in the answer must be a price of a product in the context, an amount the customer wrote, an amount in
+  the shop information (config/shop_info.md, e.g. a free-shipping threshold), or the difference of two such amounts ("rẻ hơn 200.000đ", "còn dư 210.000đ");
 - every size ("N inch") must appear in the context, in the customer's messages or in the general size advice;
 - no English words outside product names, brands and a few loanwords shops use ("size", "laptop", "ship" ...);
 - no promise V-Cute cannot keep (P0.6-2): sending photos, discounts / better prices, taking or holding orders,
@@ -151,7 +151,7 @@ class AnswerGuard:
         context = "\n".join(p.document for p in products)
         customer = "\n".join(customer_texts)
 
-        allowed = set(price_amounts(context)) | set(price_amounts(customer))
+        allowed = set(price_amounts(context)) | set(price_amounts(customer)) | set(price_amounts(self.shop_info))
         allowed |= {abs(a - b) for a, b in combinations(allowed, 2)}
         bad_prices = sorted({p for p in price_amounts(answer) if p not in allowed})
 

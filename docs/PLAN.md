@@ -170,7 +170,8 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 
 ## P0.6-5 Shop info (only if `SHOP_INFO` is given)
 - [ ] Copy to `config/shop_info.md`; load into the system prompt as a "Thông tin cửa hàng" section; guard allows numbers that appear there.
-- [ ] Without it: keep "chưa có thông tin, nhắn gặp nhân viên".
+  - **Skipped: `SHOP_INFO` was not given.** The loader is in place and inactive: put the file at `config/shop_info.md` (or `SHOP_INFO_PATH`) and restart; it is added to the system prompt, and its amounts and statements (e.g. free shipping) pass the guard. Tested with a temporary file.
+- [x] Without it: keep "chưa có thông tin, nhắn gặp nhân viên".
 
 ## P0.6-6 Eval
 - [ ] Keep the 42 fixture questions as a regression set (`--catalog fixture`).

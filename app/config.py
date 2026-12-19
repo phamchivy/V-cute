@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     # Files and folders (relative paths are resolved from the working directory = repo root / /app)
     models_config_path: Path = Path("config/models.yaml")
     prompts_dir: Path = Path("config/prompts")
+    shop_info_path: Path = Path("config/shop_info.md")  # optional (P0.6-5): warranty, returns, shipping, hotline ...
     embedding_model_path: Path = Path("models/bge-m3")
     embedding_device: str = "cpu"
     data_path: Path = Path("tests/fixtures/sample_products.json")
