@@ -20,8 +20,10 @@ The image holds code only. Volumes (bind mounts):
 | `./state` | `/app/state` | read-write | `state.db` (SQLite WAL: history, bot on/off, pauses, processed mids) |
 | `$INGEST_INPUT_DIR` | `/app/input` | read-only, ingest only | product file (`$INGEST_INPUT_FILE`) |
 
-Host needs: Docker + compose v2, ~10 GB disk for the image (CUDA torch wheels), ~4 GB RAM for the app
-(bge-m3 ≈ 2.6 GB), network to the LLM gateway, outbound HTTPS to `graph.facebook.com` and Cloudflare.
+Host needs: Docker + compose v2, disk for the image (CPU build ≈ 2.3 GB, CUDA build ≈ 6.5 GB), ~4 GB RAM for the
+app (bge-m3 ≈ 2.6 GB), outbound HTTPS to the LLM API (OpenRouter by default), `graph.facebook.com` and Cloudflare.
+**A host without a GPU should build the CPU image** (`TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu`, see
+"CUDA or CPU image"): bge-m3 runs on the CPU either way, the CUDA libraries are dead weight.
 
 ## 2. Environment variables (`.env`, start from `.env.example`)
 
@@ -32,18 +34,20 @@ Host needs: Docker + compose v2, ~10 GB disk for the image (CUDA torch wheels), 
 | `FB_VERIFY_TOKEN` | yes | any random string; the same value goes into the Meta webhook form |
 | `FB_APP_ID` | recommended | our app id; second signal to recognise the bot's own echoes |
 | `FB_GRAPH_API_URL`, `FB_GRAPH_API_VERSION` | no | default `https://graph.facebook.com`, `v19.0` |
+| `OPENROUTER_API_KEY` | yes (openrouter) | OpenRouter key (openrouter.ai → Keys). Default provider since P0.6 |
+| `OPENROUTER_BASE_URL`, `OPENROUTER_MODEL` | no | override `https://openrouter.ai/api/v1` and `qwen/qwen3-14b` from `config/models.yaml` |
 | `GLM_BASE_URL` | yes (glm) | OpenAI-compatible base **including `/v1`** |
 | `GLM_API_KEY` | yes (glm) | gateway key |
 | `GLM_MODEL` | no | overrides `llm.providers.glm.model` in `config/models.yaml` |
-| `LLM_ACTIVE` | no | `glm` or `local`; default `llm.active` in `config/models.yaml` |
+| `LLM_ACTIVE` | no | `openrouter`, `glm` or `local`; default `llm.active` in `config/models.yaml` (`openrouter`) |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | local only | e.g. `http://ollama:11434` |
 | `HANDOFF_PAUSE_MINUTES` | no | pause after "gặp nhân viên" or an admin reply (default 60) |
 | `LOG_LEVEL`, `LOG_HASH_SALT` | no | logs are JSON; sender ids are hashed with the salt — set a random salt |
 | `APP_IMAGE`, `APP_TAG` | yes | image name and tag; **use a unique tag per release** (git sha) for rollback |
 | `APP_PORT` | no | host port (default 8000) |
 | `APP_UID`, `APP_GID` | yes | uid/gid owning `./data` and `./state` on the host (`id -u`, `id -g`) |
-| `BASE_IMAGE`, `PIP_INDEX_URL`, `PIP_TRUSTED_HOST` | build | company mirrors, e.g. `harbor.vht.vn/proxy-cache/library/python:3.10-slim`, Nexus `.../repository/pypl/simple` |
-| `TORCH_INDEX_URL`, `TORCH_TRUSTED_HOST` | build | empty = CUDA torch from `PIP_INDEX_URL`; `https://download.pytorch.org/whl/cpu` = CPU-only image (see "CUDA or CPU image") |
+| `BASE_IMAGE`, `PIP_INDEX_URL`, `PIP_TRUSTED_HOST` | build | leave empty for Docker Hub / PyPI; company mirrors, e.g. `harbor.vht.vn/proxy-cache/library/python:3.10-slim`, Nexus `.../repository/pypl/simple` |
+| `TORCH_INDEX_URL`, `TORCH_TRUSTED_HOST` | build | `https://download.pytorch.org/whl/cpu` = CPU-only image (**use this on hosts without a GPU**); empty = CUDA torch from `PIP_INDEX_URL` (see "CUDA or CPU image") |
 | `INGEST_INPUT_DIR`, `INGEST_INPUT_FILE` | ingest | folder + file name of the product data |
 | `CLOUDFLARE_TUNNEL_TOKEN` | deploy | token of the Cloudflare tunnel |
 
@@ -55,7 +59,7 @@ Model/retrieval knobs (`top_k`, history turns, LLM timeout/retries, temperature)
 ```sh
 git checkout <release-tag-or-sha>
 cp .env.example .env && chmod 600 .env       # fill in the values above
-mkdir -p data state models                   # must be writable by APP_UID:APP_GID
+mkdir -p data state models                   # before the first `up`: must exist and be writable by APP_UID:APP_GID
 # copy bge-m3 into ./models/bge-m3 (e.g. unzip bge-m3.zip -d models/)
 
 export APP_TAG=$(git rev-parse --short HEAD)   # or set it in .env
@@ -79,7 +83,7 @@ torch is installed from `requirements-torch.txt` before the rest of the lock, so
 | Build | How | torch | Use when |
 | --- | --- | --- | --- |
 | CUDA (default) | `TORCH_INDEX_URL` empty | `2.14.1` from `PIP_INDEX_URL` with its nvidia-* / cuda-* libraries | the container gets a GPU, or only the company PyPI mirror is reachable |
-| CPU | `TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu` | `2.14.1+cpu`, no CUDA libraries | no GPU (the default `docker-compose.yml` gives none: bge-m3 runs on CPU either way) |
+| CPU (recommended) | `TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu` | `2.14.1+cpu`, no CUDA libraries | no GPU (the default `docker-compose.yml` gives none: bge-m3 runs on CPU either way); needs Internet access to the PyTorch index |
 
 ```sh
 # CUDA (default): nothing to set
@@ -90,7 +94,8 @@ TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu docker compose build app
 docker compose run --rm --no-deps app python -c "import torch; print(torch.__version__, torch.version.cuda)"
 ```
 
-- The CUDA image is about 6.5 GB on disk (dev server, `docker image ls`). Its CUDA libraries are unused unless a GPU is passed to the container
+- Sizes (`docker image ls`): CPU image 2.34 GB (home WSL, P0.6-7; 0.49 GB compressed layers), CUDA image about 6.5 GB (dev server, P0.5).
+- The CUDA libraries are unused unless a GPU is passed to the container
   (`deploy.resources.reservations.devices` in compose, plus the NVIDIA container toolkit on the host).
 - The company Nexus has no PyPI-format proxy of the CPU index: `raw-pytorch` serves the index page, but its wheel
   links point to `download-r2.pytorch.org`, which is blocked here. A CPU build therefore needs Internet access, or a
@@ -196,7 +201,8 @@ The receiving side still needs `models/bge-m3`, the product data and a filled `.
 ```sh
 # terminal 1: app pointed at the mock Send API
 FB_GRAPH_API_URL=http://127.0.0.1:8099 gunicorn -c gunicorn.conf.py "app.main:create_app()"
-#   (container: set FB_GRAPH_API_URL=http://host.docker.internal:8099 in .env and `docker compose up -d app`)
+#   (container: set FB_GRAPH_API_URL=http://host.docker.internal:8099 in .env and `docker compose up -d app`;
+#    Docker Desktop + WSL: the sink runs in WSL, use the WSL address instead: http://$(hostname -I | cut -d' ' -f1):8099)
 # terminal 2
 python -m scripts.simulate_chat                          # interactive
 python -m scripts.simulate_chat --script scripts/demo_chat.txt
@@ -213,8 +219,11 @@ recreate the app: with the mock URL the bot answers into the void and customers 
 | Meta "callback URL could not be validated" | tunnel up? `FB_VERIFY_TOKEN` identical? `curl "https://host/webhook?hub.mode=subscribe&hub.verify_token=...&hub.challenge=1"` must print `1` |
 | Webhook POSTs get 403 | wrong `FB_APP_SECRET` (logs: `webhook signature rejected`) |
 | `/ready` 503, `index:false` | run ingest; restart app; model dimension mismatch and an old index schema are logged at warm-up |
-| `/ready` 503, `llm:false` | `GLM_BASE_URL` must end with `/v1`; key; gateway reachable from the container |
+| `/ready` 503, `llm:false` | OpenRouter: `OPENROUTER_API_KEY` set and valid (`curl -H "Authorization: Bearer $KEY" https://openrouter.ai/api/v1/key` → 200), credits left; GLM: `GLM_BASE_URL` must end with `/v1`, key, gateway reachable from the container. `python -m scripts.llm_smoke` checks the active provider |
 | Bot silent for one customer | paused (`outcome: paused` in logs) — staff replied, customer asked for staff, or a Page automation; send `#bot on` |
 | Answers are "hệ thống đang bận" | LLM errors/timeouts (`llm failed, sending fallback` in logs) |
 | `PermissionError` on `/app/state` | `APP_UID/APP_GID` do not own `./state` / `./data` |
+| Docker Desktop (WSL): `docker build` / `compose build` hangs at "load metadata for docker.io/library/python:3.10-slim" | the Desktop credential helper (`"credsStore": "desktop.exe"` in `~/.docker/config.json`) or the Desktop registry proxy hangs. Build with an empty config: `DOCKER_CONFIG=$(mktemp -d) docker compose build app`; if BuildKit still hangs on "resolve", `docker pull` the base image first (or load it) and build with `DOCKER_BUILDKIT=0 docker build ... -t $APP_IMAGE:$APP_TAG .` |
+| Docker Desktop (WSL): `/ready` 503 `llm:false`, `Temporary failure in name resolution` inside the container | Desktop's embedded DNS fails on that host. Add to the `app` service (e.g. in a `docker-compose.override.yml`): `dns: [1.1.1.1, 8.8.8.8]`, then `docker compose up -d --force-recreate app` |
+| `unable to open database file`, app restarting | `./state` (or `./data`) did not exist: Docker created it as root. `rmdir state && mkdir state`, then `docker compose up -d --force-recreate app` (a plain restart keeps the old bind mount) |
 | CPU build fails on torch (no matching version, or download errors from `download-r2.pytorch.org`) | the CPU index is not reachable from this network: build the CUDA default, or point `TORCH_INDEX_URL` at a PyPI-format proxy of `https://download.pytorch.org/whl/cpu` |

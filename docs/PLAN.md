@@ -139,7 +139,7 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 - [x] `ping()` for OpenRouter (GET `/models` or a 1-token call; cached as before).
 - [x] Tests with `responses`; `python -m scripts.llm_smoke` returns Vietnamese text.
 - Done when: smoke OK; `/ready` 200 with openrouter active.
-  - Smoke OK (3.2 s, served by DeepInfra, `reasoning: null`). `/ready`: the `llm` check is true with openrouter; the full 200 needs bge-m3 (H-1 download) and is checked in P0.6-7.
+  - Smoke OK (3.2 s, served by DeepInfra, `reasoning: null`). `/ready`: the `llm` check is true with openrouter; the full 200 needs bge-m3 (H-1 download) and is checked in P0.6-7: **200** in the container (P0.6-7).
 
 ## H-3 Real product data
 - [x] Check `pipelines/crawl/config/crawl_config.yaml` (target site, delay ≥ 2 s, limits). Install crawler deps into the venv (or a separate venv) and run `python -m pipelines.crawl.run_crawler --mode crawl`, then `--mode process`. Be polite to the site; no parallel hammering.
@@ -183,8 +183,11 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
   - fixture 51/53 (96 %), real 32/32 (100 %); total p50/p95 5.4/11.3 s and 5.8/10.4 s vs GLM 9.8/15.5 s. Fixes found by the eval (invented warranty/address, missing hand-over, missing prices/links) are in P0.6-6.md.
 
 ## P0.6-7 Docker at home + hand-off
-- [ ] `docker compose build --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu app` with default base image / PyPI; record image size (expect far below the 6.46 GB CUDA image).
-- [ ] `--profile tools run --rm ingest` on the real data (or fixture), `up -d app`, `/ready` 200, `simulate_chat` 5-turn demo OK (mock sink).
-- [ ] Update `docs/DEPLOY.md` (OpenRouter env, CPU build as default for hosts without GPU).
-- [ ] Commit, push `p0.6` to GitHub if auth works; otherwise `scripts/export_release.sh`.
-- [ ] Clean up: stop the container, delete test `state/state.db`.
+- [x] `docker compose build --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu app` with default base image / PyPI; record image size (expect far below the 6.46 GB CUDA image).
+  - **2.34 GB** (CPU torch). Docker Desktop's registry access hangs on this PC, so the same Dockerfile was built with the legacy builder from the Docker Hub base image fetched over HTTPS and the PyPI / PyTorch-CPU wheels served from a local index (details in P0.6-7.md).
+- [x] `--profile tools run --rm ingest` on the real data (or fixture), `up -d app`, `/ready` 200, `simulate_chat` 5-turn demo OK (mock sink).
+  - Real data 190/190; `/ready` 200 after adding `dns:` (Docker Desktop's container DNS fails here); demo: all 5 checks OK.
+- [x] Update `docs/DEPLOY.md` (OpenRouter env, CPU build as default for hosts without GPU).
+- [x] Commit, push `p0.6` to GitHub if auth works; otherwise `scripts/export_release.sh`.
+  - No GitHub credentials → `scripts/export_release.sh ~/vcute-release-p0.6`.
+- [x] Clean up: stop the container, delete test `state/state.db`.
