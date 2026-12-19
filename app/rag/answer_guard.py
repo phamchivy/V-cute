@@ -3,7 +3,10 @@
 - every price in the answer must be a price of a product in the context, an amount the customer wrote, or the
   difference of two such amounts ("rẻ hơn 200.000đ", "còn dư 210.000đ");
 - every size ("N inch") must appear in the context, in the customer's messages or in the general size advice;
-- no English words outside product names, brands and a few loanwords shops use ("size", "laptop", "ship" ...).
+- no English words outside product names, brands and a few loanwords shops use ("size", "laptop", "ship" ...);
+- no promise V-Cute cannot keep (P0.6-2): sending photos, discounts / better prices, taking or holding orders,
+  calling, stock, delivery times. A negated statement ("em chưa gửi ảnh được") or a hand-over to staff is fine,
+  and so is anything the shop information (config/shop_info.md) states.
 
 On a violation the orchestrator asks the model once more with `correction_note()`; if the second answer still
 fails, it sends `safe_answer()`: the product list from the context, without free text.
@@ -30,25 +33,82 @@ _SYLLABLE = re.compile(r"(?:ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdghklmnprstvx])
 _URL = re.compile(r"https?://\S+")
 
 
+# (kind, what V-Cute must not promise, pattern on the lower-cased text, pattern on the folded text or None).
+# Folded patterns only where folding is safe: "anh" is both "ảnh" (photo) and "anh" (you).
+_GAP = r"(?:\s+(?:cho|anh/chị|anh|chị|bạn|thêm|mình|qua|vài|mấy|một|số|các|những|được|ngay|liền|luôn|em|lại))*\s+"
+_GAP_F = r"(?: (?:cho|anh/chi|ban|them|minh|qua|vai|may|mot|so|cac|nhung|duoc|ngay|lien|luon|em|lai))* "
+PROMISES: tuple[tuple[str, str, str, Optional[str]], ...] = (
+    ("photo", "gửi ảnh, hình", rf"\b(?:gửi|chụp){_GAP}(?:ảnh|hình)\b", rf"\b(?:gui|chup){_GAP_F}hinh\b"),
+    ("discount", "giảm giá, giá tốt hơn, khuyến mãi",
+     r"giảm giá|báo giá tốt|giá tốt (?:hơn|nhất)|giá (?:ưu đãi|đặc biệt)|chiết khấu|bớt (?:giá|thêm|cho)|"
+     r"ưu đãi (?:riêng|thêm)|khuyến mãi|tặng kèm|freeship|miễn phí (?:vận chuyển|giao hàng|ship)",
+     r"\bgiam gia\b|\bbao gia tot\b|\bgia tot (?:hon|nhat)\b|\bchiet khau\b|\bkhuyen mai\b|\bfreeship\b|"
+     r"\bmien phi (?:van chuyen|giao hang|ship)\b"),
+    ("order", "nhận, chốt, giữ đơn hàng",
+     r"chốt đơn|lên đơn|tạo đơn|ghi nhận đơn|đặt (?:hàng )?(?:giúp|hộ)|đặt hàng (?:cho|ngay)|em đặt (?:cho|luôn|ngay)|"
+     r"giữ (?:hàng|lại|giúp|cho|hộ)|để dành",
+     r"\bchot don\b|\blen don\b|\btao don\b|\bdat (?:hang )?(?:giup|ho)\b|\bgiu hang\b"),
+    ("call", "gọi điện", r"gọi (?:điện|lại|cho)", r"\bgoi dien\b"),
+    ("stock", "còn hàng, hết hàng", r"còn hàng|hết hàng|sẵn hàng|có sẵn hàng|hàng có sẵn|trong kho còn",
+     r"\bcon hang\b|\bhet hang\b|\bsan hang\b"),
+    ("shipping", "thời gian, cách giao hàng",
+     r"giao (?:hàng )?(?:trong|ngay|liền|tận nơi|toàn quốc|nhanh|hỏa tốc)|ship (?:trong|ngay|tận|cod)|"
+     r"nhận (?:được )?hàng (?:trong|sau|ngay)|\d+\s*-\s*\d+ ngày (?:là )?(?:nhận|tới|đến|giao)",
+     r"\bgiao (?:hang )?(?:trong|ngay|tan noi|toan quoc|hoa toc)\b|\bnhan (?:duoc )?hang (?:trong|sau)\b"),
+)
+PROMISE_LABELS = {kind: label for kind, label, _, _ in PROMISES}
+_NEGATION = re.compile(r"\b(?:không|chưa|chẳng|chả|hông|ko|khong|chua)\b(?:\s+\S+){0,4}\s*$", re.IGNORECASE)
+_HANDOVER = re.compile(r"nhân viên|nhan vien")
+_SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
+
+
+def promises(answer: str, shop_info: str = "") -> list[str]:
+    """Kinds of promises in `answer` that V-Cute cannot keep (see PROMISES)."""
+    shop = fold(shop_info)
+    found: list[str] = []
+    for sentence in _SENTENCE.findall(answer or ""):
+        low, folded = sentence.lower(), fold(sentence)
+        for kind, _, pattern, folded_pattern in PROMISES:
+            if kind in found:
+                continue
+            hits = [(m, low) for m in re.finditer(pattern, low)]
+            if folded_pattern:
+                hits += [(m, folded) for m in re.finditer(folded_pattern, folded)]
+            for m, text in hits:
+                if _NEGATION.search(text[: m.start()]):
+                    continue  # "em chưa gửi ảnh được", "em không giữ hàng được"
+                if kind != "discount" and _HANDOVER.search(text):
+                    continue  # "nhắn 'gặp nhân viên' để nhân viên gửi ảnh"
+                if shop and fold(m.group(0)) in shop:
+                    continue  # the shop information says so
+                found.append(kind)
+                break
+    return found
+
+
 @dataclass
 class GuardReport:
     bad_prices: list[int] = field(default_factory=list)
     bad_sizes: list[float] = field(default_factory=list)
     english: list[str] = field(default_factory=list)
+    promises: list[str] = field(default_factory=list)  # kinds from PROMISES
 
     @property
     def ok(self) -> bool:
-        return not (self.bad_prices or self.bad_sizes or self.english)
+        return not (self.bad_prices or self.bad_sizes or self.english or self.promises)
 
     @property
     def kinds(self) -> list[str]:
-        return [k for k, v in (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english)) if v]
+        pairs = (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english), ("promise", self.promises))
+        return [k for k, v in pairs if v]
 
     def problems(self) -> list[str]:
         out = [f"giá {attr.format_price(p)} không có trong danh sách sản phẩm" for p in self.bad_prices]
         out += [f"size {_num(s)} inch không có trong danh sách" for s in self.bad_sizes]
         if self.english:
             out.append("có từ tiếng Anh: " + ", ".join(self.english))
+        if self.promises:
+            out.append("hứa việc V-Cute không làm được (" + "; ".join(PROMISE_LABELS[k] for k in self.promises) + ")")
         return out
 
 
@@ -76,6 +136,9 @@ def english_words(text: str, vocabulary: Iterable[str] = ()) -> list[str]:
 
 
 class AnswerGuard:
+    def __init__(self, shop_info: str = ""):
+        self.shop_info = shop_info
+
     def check(self, answer: str, products: Sequence[RetrievedProduct], customer_texts: Sequence[str] = ()) -> GuardReport:
         context = "\n".join(p.document for p in products)
         customer = "\n".join(customer_texts)
@@ -88,15 +151,20 @@ class AnswerGuard:
         bad_sizes = sorted(s for s in _sizes(answer) if s not in allowed_sizes)
 
         vocabulary = re.findall(r"[^\W\d_]+", fold(context + "\n" + customer))
-        return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary))
+        return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary), promises(answer, self.shop_info))
 
 
 def correction_note(report: GuardReport) -> str:
     return (
         "Câu trả lời vừa rồi có lỗi: " + "; ".join(report.problems()) + ". "
         "Hãy viết lại câu trả lời cho khách: chỉ dùng đúng giá và size có trong danh sách sản phẩm, "
-        "không dùng từ tiếng Anh, giữ đúng các quy tắc xưng hô và trình bày."
+        "không dùng từ tiếng Anh, không hứa gửi ảnh, giảm giá, nhận/giữ đơn, gọi điện, còn hàng hay thời gian giao "
+        "(việc đó nhân viên làm: mời khách nhắn \"gặp nhân viên\"), giữ đúng các quy tắc xưng hô và trình bày."
     )
+
+
+HANDOFF_OFFER = 'Dạ phần này em chưa hỗ trợ được ạ, {address} nhắn "gặp nhân viên" để nhân viên hỗ trợ trực tiếp nha.'
+
 
 
 def _variants(p: RetrievedProduct) -> list[dict]:
@@ -104,9 +172,17 @@ def _variants(p: RetrievedProduct) -> list[dict]:
 
 
 def safe_answer(products: Sequence[RetrievedProduct], address: str, search: Optional[SearchResult] = None,
-                max_products: int = 3, max_lines: int = 6) -> str:
-    """Templated answer from the context only (used when the model's answer fails the guard twice)."""
+                max_products: int = 3, max_lines: int = 6, handoff: bool = False) -> str:
+    """Templated answer from the context only (used when the model's answer fails the guard twice).
+
+    `handoff`: the customer asked for something only staff can do (photos, discount, order ...): say so first.
+    """
     cap = address[:1].upper() + address[1:]
+    if handoff:
+        if not products:
+            return HANDOFF_OFFER.format(address=address)
+        base = safe_answer(products, address, search, max_products, max_lines)
+        return HANDOFF_OFFER.format(address=address) + "\n" + base.removeprefix("Dạ ").capitalize()[:1] + base.removeprefix("Dạ ")[1:]
     if not products:
         return f'Dạ em chưa tìm thấy mẫu phù hợp ạ. {cap} nhắn "gặp nhân viên" để nhân viên kiểm tra kho giúp mình nha.'
     if search and search.relaxed and search.constraints:

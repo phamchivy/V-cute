@@ -277,7 +277,8 @@ class Orchestrator:
         if second and self.guard.check(second, result.products, customer_texts).ok:
             answer.text, answer.guard = second, "regenerated"
         else:
-            answer.text, answer.guard = safe_answer(result.products, address, result), "template"
+            handoff = "promise" in report.kinds
+            answer.text, answer.guard = safe_answer(result.products, address, result, handoff=handoff), "template"
         return answer
 
     def _polish(self, raw: str, address: str, names: list[str]) -> str:

@@ -316,3 +316,24 @@ def test_identification_is_stored_per_sender(bot):
     # another customer is not affected
     bot.llm.script = ["Dạ chị xem mẫu này nha"]
     assert bot.say("vali 20 inch", sender="3333333333333333")[0] == "Dạ anh/chị xem mẫu này nha"
+
+
+def test_photo_promise_is_rewritten(bot):
+    bot.llm.script = ["Dạ em gửi ảnh vali UZO 6101 size 20 inch cho anh/chị nha.",
+                      "Dạ hiện em chưa gửi được ảnh ạ, anh/chị mở link sản phẩm để xem ảnh nha."]
+    answer = bot.services.orchestrator.answer(CUSTOMER, "gửi ảnh vali 20 inch màu vàng chanh cho mình")
+    assert answer.guard == "regenerated" and answer.problems == ["promise"]
+    assert "không hứa gửi ảnh" in bot.llm.calls[-1][-1]["content"]
+
+
+def test_repeated_promise_falls_back_to_staff(bot):
+    bot.llm.script = ["Dạ em giảm giá 10% cho anh/chị nha.", "Dạ em giảm giá còn 700.000đ nha."]
+    answer = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch màu vàng chanh giảm giá được không")
+    assert answer.guard == "template"
+    assert answer.text.startswith('Dạ phần này em chưa hỗ trợ được ạ, anh/chị nhắn "gặp nhân viên"')
+
+
+def test_system_prompt_lists_what_v_cute_cannot_do(bot):
+    bot.say("vali 20 inch")
+    system = bot.llm.calls[-1][0]["content"]
+    assert "Em CHƯA làm được" in system and "gửi ảnh" in system and "giữ đơn hàng" in system

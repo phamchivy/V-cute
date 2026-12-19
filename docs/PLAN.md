@@ -155,8 +155,8 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 - [x] Guard: if no identification is stored, a standalone "anh"/"chị" addressing the customer (not part of "anh/chị", not inside a product name or a quoted phrase) → deterministic fix to "anh/chị"; tests incl. the eval cases q10, q13, q16, q30, q32, q36.
 
 ## P0.6-2 No promises the bot cannot keep
-- [ ] Prompt: list what V-Cute can do (advise, compare, give price/link from data, hand over to staff) and cannot (send photos, give discounts/better prices, take or hold orders, call, check stock, confirm shipping) unless `shop_info` says otherwise.
-- [ ] Guard patterns (normalised, no-diacritics too): "gửi ảnh/hình", "báo giá tốt", "giảm giá", "chốt đơn", "đặt hàng giúp", "giữ hàng", "gọi điện", "còn hàng" … → one rewrite with a correction note; then fallback that offers "gặp nhân viên". Tests.
+- [x] Prompt: list what V-Cute can do (advise, compare, give price/link from data, hand over to staff) and cannot (send photos, give discounts/better prices, take or hold orders, call, check stock, confirm shipping) unless `shop_info` says otherwise.
+- [x] Guard patterns (normalised, no-diacritics too): "gửi ảnh/hình", "báo giá tốt", "giảm giá", "chốt đơn", "đặt hàng giúp", "giữ hàng", "gọi điện", "còn hàng" … → one rewrite with a correction note; then fallback that offers "gặp nhân viên". Tests.
 
 ## P0.6-3 Correct comparisons and fit to need
 - [ ] Compute facts in code from the candidate products: lightest / cheapest / most expensive per size and overall, weight and price differences. Put them in the prompt as a short "Sự thật so sánh" block; prompt rule: comparisons and superlatives must follow this block.
