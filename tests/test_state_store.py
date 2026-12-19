@@ -77,3 +77,20 @@ def test_prune_mids(tmp_path):
     store.mark_processed("new")
     assert store.prune_mids() == 1
     assert store.mark_processed("old") is True and store.mark_processed("new") is False
+
+
+def test_address_per_sender_and_migration(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    old = sqlite3.connect(path)  # a P0.5 state.db, without the address column
+    old.executescript("CREATE TABLE senders (sender TEXT PRIMARY KEY, bot_enabled INTEGER NOT NULL DEFAULT 1, paused_until REAL);"
+                      "INSERT INTO senders(sender) VALUES ('a');")
+    old.close()
+    s = StateStore(path)
+    assert s.get_address("a") == "" and s.get_address("nobody") == ""
+    s.set_address("a", "chị")
+    s.set_address("b", "anh")
+    assert (s.get_address("a"), s.get_address("b")) == ("chị", "anh")
+    assert s.get_sender("a").bot_enabled  # other columns untouched
+    s.close()

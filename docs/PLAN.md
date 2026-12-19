@@ -151,8 +151,8 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 - [x] Short catalog report: product count per category, price range, sizes, colours, fields missing.
 
 ## P0.6-1 Form of address
-- [ ] Default "anh/chị". Use "anh" or "chị" alone only if the customer identifies themselves (e.g. "anh cần", "chị muốn", "mình là nữ/nam") in this conversation; store it per sender. "bạn" rule from P0.5 stays.
-- [ ] Guard: if no identification is stored, a standalone "anh"/"chị" addressing the customer (not part of "anh/chị", not inside a product name or a quoted phrase) → deterministic fix to "anh/chị"; tests incl. the eval cases q10, q13, q16, q30, q32, q36.
+- [x] Default "anh/chị". Use "anh" or "chị" alone only if the customer identifies themselves (e.g. "anh cần", "chị muốn", "mình là nữ/nam") in this conversation; store it per sender. "bạn" rule from P0.5 stays.
+- [x] Guard: if no identification is stored, a standalone "anh"/"chị" addressing the customer (not part of "anh/chị", not inside a product name or a quoted phrase) → deterministic fix to "anh/chị"; tests incl. the eval cases q10, q13, q16, q30, q32, q36.
 
 ## P0.6-2 No promises the bot cannot keep
 - [ ] Prompt: list what V-Cute can do (advise, compare, give price/link from data, hand over to staff) and cannot (send photos, give discounts/better prices, take or hold orders, call, check stock, confirm shipping) unless `shop_info` says otherwise.

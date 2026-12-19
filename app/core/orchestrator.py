@@ -15,7 +15,7 @@ from app.core.state_store import StateStore
 from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
 from app.rag.answer_guard import AnswerGuard, correction_note, safe_answer
-from app.rag.persona import address_form, tidy
+from app.rag.persona import address_form, fix_address, self_identification, tidy
 from app.rag.prompt_builder import PromptBuilder, search_note
 from app.rag.query_parser import parse_conversation
 from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
@@ -250,7 +250,10 @@ class Orchestrator:
         stats.embed_ms = result.embed_ms
         stats.retrieve_ms = max((time.perf_counter() - t) * 1000 - result.embed_ms, 0.0)
         customer_texts = [*previous_users, question]
-        address = address_form(customer_texts)
+        identified = self_identification(question)
+        if identified:
+            self.store.set_address(customer, identified)
+        address = address_form(customer_texts, identified or self.store.get_address(customer))
         messages = self.prompts.build(question, result.products, history, note=search_note(result), address=address)
         try:
             raw = self._complete(messages, stats)
@@ -258,7 +261,8 @@ class Orchestrator:
             log.warning("llm failed, sending fallback", extra={"llm_provider": exc.provider, "error": exc.kind})
             return Answer(FALLBACK_TEXT, result.products, ok=False, search=result, stats=stats)
 
-        text = tidy(self.formatter.format(raw), address)
+        names = [p.name for p in result.products]
+        text = self._polish(raw, address, names)
         report = self.guard.check(text, result.products, customer_texts)
         answer = Answer(text, result.products, search=result, raw=raw, stats=stats)
         if report.ok:
@@ -267,7 +271,7 @@ class Orchestrator:
         answer.problems = report.kinds
         retry = [*messages, {"role": "assistant", "content": raw}, {"role": "user", "content": correction_note(report)}]
         try:
-            second = tidy(self.formatter.format(self._complete(retry, stats)), address)
+            second = self._polish(self._complete(retry, stats), address, names)
         except LLMError:
             second = ""
         if second and self.guard.check(second, result.products, customer_texts).ok:
@@ -275,6 +279,10 @@ class Orchestrator:
         else:
             answer.text, answer.guard = safe_answer(result.products, address, result), "template"
         return answer
+
+    def _polish(self, raw: str, address: str, names: list[str]) -> str:
+        """Deterministic clean-up of a model answer: Markdown, persona wording, form of address."""
+        return fix_address(tidy(self.formatter.format(raw), address), address, names)
 
     def _complete(self, messages: list[Message], stats: AnswerStats) -> str:
         t = time.perf_counter()

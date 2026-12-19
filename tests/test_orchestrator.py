@@ -295,3 +295,24 @@ def test_event_log_has_stage_timings(bot, caplog):
     bot.say("vali 20 inch")
     record = next(r for r in caplog.records if r.getMessage() == "event handled")
     assert record.llm_calls == 1 and record.model == "fake-1" and record.embed_ms >= 0 and record.retrieve_ms >= 0
+
+
+def test_unidentified_customer_is_called_anh_chi(bot):
+    bot.llm.script = ["Dạ anh, vali UZO 6101 size 20 inch giá 790.000đ ạ. Anh thích màu nào ạ?"]
+    reply = bot.say("Cho mình link vali UZO 20 inch")[0]
+    assert reply == "Dạ anh/chị, vali UZO 6101 size 20 inch giá 790.000đ ạ. Anh/chị thích màu nào ạ?"
+    assert "Xưng hô: em – anh/chị." in bot.llm.calls[-1][-1]["content"]
+
+
+def test_identification_is_stored_per_sender(bot):
+    bot.llm.script = ["Dạ chị, vali UZO 6101 size 20 inch giá 790.000đ ạ."]
+    assert bot.say("chị cần vali 20 inch")[0].startswith("Dạ chị,")
+    assert bot.services.store.get_address(CUSTOMER) == "chị"
+    for _ in range(6):  # the identifying message is long out of the history window
+        bot.say("vali 20 inch màu vàng chanh")
+    bot.llm.script = ["Dạ chị xem mẫu này nha"]
+    assert bot.say("còn mẫu nào khác không")[0] == "Dạ chị xem mẫu này nha"
+    assert "Xưng hô: em – chị." in bot.llm.calls[-1][-1]["content"]
+    # another customer is not affected
+    bot.llm.script = ["Dạ chị xem mẫu này nha"]
+    assert bot.say("vali 20 inch", sender="3333333333333333")[0] == "Dạ anh/chị xem mẫu này nha"

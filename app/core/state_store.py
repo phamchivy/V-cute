@@ -23,7 +23,8 @@ CREATE INDEX IF NOT EXISTS idx_messages_sender ON messages(sender, id);
 CREATE TABLE IF NOT EXISTS senders (
     sender       TEXT PRIMARY KEY,
     bot_enabled  INTEGER NOT NULL DEFAULT 1,
-    paused_until REAL
+    paused_until REAL,
+    address      TEXT              -- "anh" | "chị" once the customer identified themselves (P0.6-1)
 );
 CREATE TABLE IF NOT EXISTS processed_mids (
     mid TEXT PRIMARY KEY,
@@ -53,6 +54,9 @@ class StateStore:
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(SCHEMA)
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(senders)")}
+        if "address" not in columns:  # state.db created before P0.6
+            self._conn.execute("ALTER TABLE senders ADD COLUMN address TEXT")
 
     # -- dedup ---------------------------------------------------------------
     def mark_processed(self, mid: str) -> bool:
@@ -94,6 +98,15 @@ class StateStore:
         until = self._clock() + minutes * 60
         self._upsert(sender, "paused_until = ?", (until,))
         return until
+
+    def get_address(self, sender: str) -> str:
+        """How the customer identified themselves ("anh" / "chị"), or ""."""
+        with self._lock:
+            row = self._conn.execute("SELECT address FROM senders WHERE sender = ?", (sender,)).fetchone()
+        return (row[0] or "") if row else ""
+
+    def set_address(self, sender: str, address: str) -> None:
+        self._upsert(sender, "address = ?", (address or None,))
 
     def resume(self, sender: str) -> None:
         self._upsert(sender, "bot_enabled = 1, paused_until = NULL", ())

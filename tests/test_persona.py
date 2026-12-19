@@ -34,3 +34,66 @@ def test_tidy_keeps_facts_and_normal_words():
     text = "Dạ vali UZO 6101 size 20 inch giá 790.000đ, màu Hồng đào. Anh/chị cần thêm gì không ạ?"
     assert tidy(text) == text
     assert count_emoji("👩‍💼 ok 👍🏻") == 2  # ZWJ sequence and skin tone count once each
+
+
+# -- P0.6-1 form of address ------------------------------------------------------------------------------
+from app.rag.persona import fix_address, identify_in, self_identification  # noqa: E402
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("anh cần vali 24 inch đi công tác", "anh"),
+    ("Chị muốn hỏi balo cho con", "chị"),
+    ("Dạ chị đang tìm vali nhẹ", "chị"),
+    ("shop tư vấn cho anh với", "anh"),
+    ("giúp chị chọn túi đi làm", "chị"),
+    ("mình là nữ, cần túi đi làm", "chị"),
+    ("tôi là nam, cần balo laptop", "anh"),
+    ("anh can vali 20 inch", "anh"),  # no diacritics: "anh" is still unambiguous
+    # not an identification
+    ("Cho mình link vali UZO 20 inch", ""),
+    ("mua vali tặng anh trai mình", ""),
+    ("giúp chị gái mình chọn vali", ""),
+    ("mình mua tặng chị ấy", ""),
+    ("chi can vali 20 inch", ""),  # folded "chi" is "chỉ"/"gì": not trusted
+    ("vali này giá bao nhiêu", ""),
+])
+def test_self_identification(text, expected):
+    assert self_identification(text) == expected
+
+
+def test_address_form_with_identification():
+    assert address_form(["Cho mình link vali"]) == "anh/chị"
+    assert address_form(["anh cần vali 24 inch"]) == "anh"
+    assert address_form(["vali đen còn không"], identified="chị") == "chị"  # stored for this sender
+    assert address_form(["mình là nữ", "anh trai mình cần balo"]) == "chị"  # "anh trai" is someone else
+    assert address_form(["bạn ơi, anh cần vali"]) == "bạn"  # "bạn" rule from P0.5 wins
+    assert identify_in(["anh cần vali", "à mà chị muốn đổi"]) == "chị"  # the latest wins
+
+
+# answers from the P0.5 eval (docs/reports/P0.5-eval.md) where the customer never said who they are
+@pytest.mark.parametrize("qid,answer,expected", [
+    ("q10", "Dạ anh, đây là link vali UZO 6101 size 20 inch ạ:\nAnh xem thử rồi cho em biết anh thích màu nào nha?",
+     "Dạ anh/chị, đây là link vali UZO 6101 size 20 inch ạ:\nAnh/chị xem thử rồi cho em biết anh/chị thích màu nào nha?"),
+    ("q13", "Dạ được nha anh, balo du lịch thay vali cabin là hợp lý lắm ạ. Mang đi 3 ngày thoải mái lắm anh ạ.",
+     "Dạ được nha anh/chị, balo du lịch thay vali cabin là hợp lý lắm ạ. Mang đi 3 ngày thoải mái lắm anh/chị ạ."),
+    ("q16", "Dạ có anh ơi, túi xách nữ đi làm màu đen bên em có nè. Anh thích túi đeo chéo hay túi xách tay ạ?",
+     "Dạ có anh/chị ơi, túi xách nữ đi làm màu đen bên em có nè. Anh/chị thích túi đeo chéo hay túi xách tay ạ?"),
+    ("q30", "Dạ anh, vali 24 inch nhẹ nhất là StartUp 505. Ngoài ra em gửi anh thêm hai mẫu nè:",
+     "Dạ anh/chị, vali 24 inch nhẹ nhất là StartUp 505. Ngoài ra em gửi anh/chị thêm hai mẫu nè:"),
+    ("q32", "Dạ có nha anh, shop em có Túi xách nữ Marcello W12 màu đỏ rượu ạ. Màu này rất hợp anh ạ.",
+     "Dạ có nha anh/chị, shop em có Túi xách nữ Marcello W12 màu đỏ rượu ạ. Màu này rất hợp anh/chị ạ."),
+    ("q36", "Dạ anh, balo rẻ nhất shop là S118. Anh mua balo cho bé đi học hay anh chị dùng ạ?",
+     "Dạ anh/chị, balo rẻ nhất shop là S118. Anh/chị mua balo cho bé đi học hay anh chị dùng ạ?"),
+])
+def test_fix_address_eval_cases(qid, answer, expected):
+    assert fix_address(answer, "anh/chị") == expected
+
+
+def test_fix_address_leaves_the_rest_alone():
+    ok = "Dạ anh/chị xem mẫu này nha. Mua tặng anh trai hay chị gái đều hợp, anh chị em đi chung cũng được ạ."
+    assert fix_address(ok, "anh/chị") == ok
+    assert fix_address("Dạ anh xem nha", "anh") == "Dạ anh xem nha"  # identified: unchanged
+    assert fix_address("Dạ chị xem nha", "bạn") == "Dạ chị xem nha"  # other rule
+    named = 'Mẫu Balo Anh Đào và câu "chị ơi" là ví dụ, anh xem nha'
+    assert fix_address(named, "anh/chị", ["Balo Anh Đào"]) == 'Mẫu Balo Anh Đào và câu "chị ơi" là ví dụ, anh/chị xem nha'
+    assert fix_address("Dạ anh Tuấn bên kho sẽ gọi lại", "anh/chị") == "Dạ anh Tuấn bên kho sẽ gọi lại"  # a name

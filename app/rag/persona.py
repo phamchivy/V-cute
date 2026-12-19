@@ -1,5 +1,10 @@
 """V-Cute persona helpers: how to address the customer, and a deterministic tidy-up of the model's wording.
 
+Form of address (P0.6-1): "anh/chị" by default; "anh" or "chị" alone only after the customer identified
+themselves in this conversation ("anh cần...", "chị muốn...", "mình là nữ"), stored per sender; "bạn" when the
+customer calls us "bạn". Without an identification, `fix_address()` turns a standalone "anh"/"chị" the model
+used for the customer back into "anh/chị".
+
 The persona itself lives in config/prompts/system_prompt.txt. `tidy()` only removes what the prompt forbids and
 models still produce now and then (teencode, "hihi", "~", too many emoji); it never changes facts.
 """
@@ -37,9 +42,100 @@ _EMOJI = re.compile(
 )
 
 
-def address_form(customer_texts: Iterable[str]) -> str:
-    """'bạn' if the customer called us 'bạn' in this conversation, else 'anh/chị'."""
-    return "bạn" if any(_CUSTOMER_SAYS_BAN.search(t or "") for t in customer_texts) else DEFAULT_ADDRESS
+IDENTIFIED = ("anh", "chị")
+# words after "anh"/"chị" that make it someone else or not a pronoun at all: "anh trai", "chị gái", "anh ấy",
+# "anh chị em", "anh xã", "chị Lan" (a name: capitalised word, checked separately)
+_KIN = r"(?:trai|gái|ấy|họ|em|chị|anh|xã|rể|dâu|cả|hai|ba|tư|út|kia|đó|này|ta|của)"
+_KIN_CUSTOMER = r"(?:trai|gái|gai|ấy|ay|họ|em|chị|chi|anh|xã|rể|dâu|cả|hai|ba|tư|út|kia|của|cua)"
+_SELF_VERB = (
+    r"(?:cần|can|muốn|muon|đang|dang|tìm|tim|hỏi|hoi|mua|định|dinh|thích|thich|xem|lấy|lay|sắp|sap|"
+    r"chuẩn bị|chuan bi|tính|tinh|đi|di|ở|o|có|co|hay|thấy|thay|mới|moi|vừa|vua|order|đặt|dat|ưng|ung|chọn|chon)"
+)
+# "anh cần vali", "Chị muốn hỏi", "dạ anh đang tìm" ("chị" needs its diacritics: folded "chi" is "chỉ"/"gì")
+_SELF_SUBJECT = re.compile(
+    rf"(?:^|[.,!?;:\n]|\b(?:dạ|da|vâng|vang|ừ|uh|ok|à|a|mà|ma|thì|thi|nên|nen|giờ|gio|nay|hôm nay)\s)\s*(anh|chị)\s+{_SELF_VERB}\b",
+    re.IGNORECASE,
+)
+# "tư vấn cho anh", "giúp chị với", "báo giá anh" (not "cho anh trai", "giúp chị gái")
+_SELF_OBJECT = re.compile(
+    rf"\b(?:cho|giúp|giup|tư vấn|tu van|với|voi|báo|bao|gửi|gui|chỉ|bảo)\s+(anh|chị)\b(?!\s+{_KIN_CUSTOMER}\b)(?!/)",
+    re.IGNORECASE,
+)
+_SELF_GENDER = re.compile(
+    r"\b(?:mình|minh|tôi|toi|tớ|to|tui|em|tao)\s+là\s+(nam|nữ|con trai|con gái|đàn ông|đàn bà|phụ nữ|con gai|con trai)\b",
+    re.IGNORECASE,
+)
+_GENDER_ADDRESS = {"nam": "anh", "con trai": "anh", "đàn ông": "anh", "nữ": "chị", "con gái": "chị", "con gai": "chị",
+                   "đàn bà": "chị", "phụ nữ": "chị"}
+
+
+def self_identification(text: str) -> str:
+    """'anh' / 'chị' when the customer calls themselves so in `text` (last one wins), else ''."""
+    text = text or ""
+    found: list[tuple[int, str]] = []
+    for m in _SELF_GENDER.finditer(text):
+        found.append((m.start(), _GENDER_ADDRESS[m.group(1).lower()]))
+    for pattern in (_SELF_SUBJECT, _SELF_OBJECT):
+        for m in pattern.finditer(text):
+            word = m.group(1)
+            if word.lower() == "chị" or word.lower() == "anh":
+                found.append((m.start(1), word.lower()))
+    return max(found)[1] if found else ""
+
+
+def identify_in(customer_texts: Iterable[str]) -> str:
+    """The latest self-identification over the customer's messages (oldest first)."""
+    out = ""
+    for text in customer_texts:
+        out = self_identification(text) or out
+    return out
+
+
+def address_form(customer_texts: Iterable[str], identified: str = "") -> str:
+    """'bạn' if the customer called us 'bạn'; else 'anh'/'chị' when identified (stored or in these texts);
+    else 'anh/chị'."""
+    texts = list(customer_texts)
+    if any(_CUSTOMER_SAYS_BAN.search(t or "") for t in texts):
+        return "bạn"
+    who = identify_in(texts) or identified
+    return who if who in IDENTIFIED else DEFAULT_ADDRESS
+
+
+# a standalone "anh"/"chị": not "anh/chị", "anh chị", "chị/anh", not "anh trai", "chị gái", "anh ấy" ...
+_STANDALONE = re.compile(
+    rf"(?<![\w/])([Aa]nh|ANH|[Cc]hị|CHỊ)(?![\w/])(?!\s+(?i:{_KIN})(?![\w]))(?!\s+[A-ZĐ][a-zà-ỹđ]+)"
+)
+_QUOTED = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|«[^»\n]*»|'[^'\n]*'")
+
+
+def fix_address(text: str, address: str, protected: Iterable[str] = ()) -> str:
+    """Without an identification ('anh/chị'), a standalone 'anh'/'chị' for the customer becomes 'anh/chị'.
+
+    Product names (`protected`) and quoted phrases are left alone. 'anh chị' and 'anh/chị' are already fine.
+    """
+    if address != DEFAULT_ADDRESS or not text:
+        return text
+    keep: list[tuple[int, int]] = [m.span() for m in _QUOTED.finditer(text)]
+    low = text.lower()
+    for name in protected:
+        name = (name or "").strip().lower()
+        if len(name) < 3:
+            continue
+        start = low.find(name)
+        while start != -1:
+            keep.append((start, start + len(name)))
+            start = low.find(name, start + 1)
+
+    def repl(m: re.Match) -> str:
+        if any(s <= m.start() < e for s, e in keep):
+            return m.group(0)
+        # "anh chị" written as two words: leave it
+        before = text[max(0, m.start() - 4) : m.start()].lower()
+        if m.group(1).lower() == "chị" and before.endswith("anh "):
+            return m.group(0)
+        return ("A" if m.group(1)[0].isupper() else "a") + "nh/chị"
+
+    return _STANDALONE.sub(repl, text)
 
 
 def count_emoji(text: str) -> int:
