@@ -142,11 +142,13 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
   - Smoke OK (3.2 s, served by DeepInfra, `reasoning: null`). `/ready`: the `llm` check is true with openrouter; the full 200 needs bge-m3 (H-1 download) and is checked in P0.6-7.
 
 ## H-3 Real product data
-- [ ] Check `pipelines/crawl/config/crawl_config.yaml` (target site, delay ≥ 2 s, limits). Install crawler deps into the venv (or a separate venv) and run `python -m pipelines.crawl.run_crawler --mode crawl`, then `--mode process`. Be polite to the site; no parallel hammering.
-- [ ] Ingest the result (`DATA_PATH=...`). Fix `load_products` mapping where the crawler output differs; add tests with a small real sample saved under `tests/fixtures/real_sample.json` (≤ 10 products).
-- [ ] Check parser vocabulary against the real catalog: category names, colours (e.g. "ghi", "xanh than", "kem"), sizes written in cm or as "size S/M/L", prices with "đ"/"VNĐ"/"k". Extend `query_parser` + tests.
-- [ ] Short catalog report: product count per category, price range, sizes, colours, fields missing.
-- If the crawl fails (site down/changed): report what failed, continue P0.6 on the fixture.
+- [x] Check `pipelines/crawl/config/crawl_config.yaml` (target site, delay ≥ 2 s, limits). Install crawler deps into the venv (or a separate venv) and run `python -m pipelines.crawl.run_crawler --mode crawl`, then `--mode process`. Be polite to the site; no parallel hammering.
+  - The site moved to WooCommerce: the old listing URL ignores the page number and returned category pages. Discovery now reads `/product-sitemap.xml` (93 Vietnamese product pages, one request each, 2 s apart); the parser reads the site's product block and spec table. `--mode process` had two old bugs (KeyError `size`, `datetime.now`, int64 JSON): fixed.
+- [x] Ingest the result (`DATA_PATH=...`). Fix `load_products` mapping where the crawler output differs; add tests with a small real sample saved under `tests/fixtures/real_sample.json` (≤ 10 products).
+  - Mapping + full-catalog index checked with the test embedder; the bge-m3 ingest runs with the eval (P0.6-6) once the model download is done. Data copy: `data/input/hungphat_products_20261219.json`.
+  - **The site shows no prices** ("Yêu cầu báo giá"): every product is "Giá: liên hệ". Price filters/sorts are dropped on an unpriced catalog and the prompt says prices are not listed (no false "nothing under X").
+- [x] Check parser vocabulary against the real catalog: category names, colours (e.g. "ghi", "xanh than", "kem"), sizes written in cm or as "size S/M/L", prices with "đ"/"VNĐ"/"k". Extend `query_parser` + tests.
+- [x] Short catalog report: product count per category, price range, sizes, colours, fields missing.
 
 ## P0.6-1 Form of address
 - [ ] Default "anh/chị". Use "anh" or "chị" alone only if the customer identifies themselves (e.g. "anh cần", "chị muốn", "mình là nữ/nam") in this conversation; store it per sender. "bạn" rule from P0.5 stays.

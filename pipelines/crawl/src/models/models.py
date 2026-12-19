@@ -17,6 +17,7 @@ class ProductVariant:
     dimensions: str = ""
     weight: str = ""
     capacity: str = ""
+    load: str = ""              # "Sức chứa" (kg of luggage)
     price: str = ""
 
 
@@ -38,4 +39,6 @@ class Product:
     source_url: str             = ""
     description: str            = ""
     warranty: str               = ""
+    sku: str                    = ""   # "Mã sản phẩm" on the site
+    site_category: str          = ""   # Vietnamese breadcrumb from the site ("Vali Nhựa > Vali nhựa ABS")
     crawled_date: str           = field(default_factory=lambda: datetime.now().isoformat())

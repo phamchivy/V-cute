@@ -11,9 +11,10 @@ from typing import Iterable, Optional
 
 from unidecode import unidecode
 
-CATEGORY_LABELS = {"vali": "vali", "balo": "balo", "tui": "túi"}
+CATEGORY_LABELS = {"vali": "vali", "balo": "balo", "tui": "túi", "phukien": "phụ kiện vali"}
 MATERIAL_LABELS = {
     "nhua": "nhựa", "vai": "vải", "abs": "nhựa ABS", "pc": "nhựa PC", "pp": "nhựa PP", "da": "da",
+    "nhom": "khung nhôm",
 }
 PLASTICS = ("abs", "pc", "pp")
 FEATURE_LABELS = {
@@ -37,7 +38,8 @@ FEATURE_PATTERNS = {
 # colour key -> label shown to the LLM; keys are folded colour names
 COLOR_LABELS = {
     "hong": "hồng", "den": "đen", "do": "đỏ", "trang": "trắng", "xam": "xám", "xanh": "xanh", "vang": "vàng",
-    "nau": "nâu", "tim": "tím", "be": "be", "kem": "kem", "cam": "cam", "bac": "bạc",
+    "nau": "nâu", "tim": "tím", "be": "be", "kem": "kem", "cam": "cam", "bac": "bạc", "ghi": "ghi",
+    "hong phan": "hồng phấn", "hong canh sen": "hồng cánh sen", "do co": "đỏ cờ", "xam den": "xám đen",
     "xanh navy": "xanh navy", "xanh than": "xanh than", "xanh duong": "xanh dương", "xanh la": "xanh lá",
     "xanh reu": "xanh rêu", "xanh mint": "xanh mint", "xanh ngoc": "xanh ngọc",
     "hong pastel": "hồng pastel", "hong dao": "hồng đào", "do do": "đỏ đô", "do ruou": "đỏ rượu",
@@ -48,9 +50,9 @@ COLOR_SYNONYMS = {
     "xanh duong": ("xanh bien", "xanh nuoc bien"),
 }
 
-SIZE_RE = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(?:inch(?:es)?|inc|ich|in|\"|'')(?![a-z])")
+SIZE_RE = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(?:inch(?:es)?|inc|icnh|inh|ich|in|\"|''|')(?![a-z])")
 _NOT_ITEM_SIZE = re.compile(r"laptop|ipad|macbook|may tinh|tablet")
-_WEIGHT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(kg|g)\b")
+_WEIGHT_RE = re.compile(r"(\d+(?:[.,]\d+)?)[.,]?\s*(kg|gram|gr|g)\b")  # "2.kg" typo on the site
 _FAMILY_NAME_RE = re.compile(r"\s*\(?\s*(?:size|cỡ|co)?\s*\d{2}(?:[.,]\d)?\s*(?:inch|in|\"|”)\s*\)?\s*$", re.IGNORECASE)
 
 
@@ -60,21 +62,45 @@ def fold(text: Optional[str]) -> str:
 
 
 def category_group(*texts: str) -> str:
-    """Product category ('Vali nhựa', 'Túi xách', ...) -> 'vali' | 'balo' | 'tui' | ''."""
+    """Product category ('Vali nhựa', 'Túi xách', ...) -> 'vali' | 'balo' | 'tui' | 'phukien' | ''.
+
+    Texts are tried in order; one that names several groups ("Balo - Túi", the site's top category) is skipped.
+    Accessories ("Phụ Kiện Vali", "Bánh xe vali") are not suitcases.
+    """
     for text in texts:
         t = fold(text)
+        if re.search(r"\bphu kien\b", t):
+            return "phukien"
+        found = []
         if re.search(r"\bva ?l[iy]\b|\bvali", t):
-            return "vali"
+            found.append("vali")
         if re.search(r"\bba ?lo\b|\bbalo", t):
-            return "balo"
+            found.append("balo")
         if re.search(r"\btui\b", t):
-            return "tui"
+            found.append("tui")
+        if len(found) == 1:
+            return found[0]
     return ""
 
 
 def material_groups(category: str, material: str) -> set[str]:
-    """{'nhua', 'abs', 'pc'} for 'Vali nhựa' / 'Nhựa ABS + PC'."""
-    t = f"{fold(category)} {fold(material)}"
+    """{'nhua', 'abs', 'pc'} for 'Vali nhựa' / 'Nhựa ABS + PC'.
+
+    The category wins over the material text: the site labels some PP suitcases "PP ( Polyester)", which is
+    plastic, not fabric.
+    """
+    cat = fold(category)
+    out = _material_groups(f"{cat} {fold(material)}")
+    if re.search(r"\bnhua\b", cat):
+        out.discard("vai")
+    elif re.search(r"\bvai\b", cat):
+        out -= {"nhua", *PLASTICS}
+    if re.search(r"\bnhom\b", f"{cat} {fold(material)}"):
+        out.add("nhom")
+    return out
+
+
+def _material_groups(t: str) -> set[str]:
     out = set()
     if re.search(r"\bnhua\b|polycarbonate", t):
         out.add("nhua")
@@ -124,7 +150,7 @@ def weight_kg(weight: str) -> Optional[float]:
     if not m:
         return None
     value = float(m.group(1).replace(",", "."))
-    return value / 1000 if m.group(2) == "g" else value
+    return value if m.group(2) == "kg" else value / 1000
 
 
 def family_id(product_id: str, size: Optional[float]) -> str:

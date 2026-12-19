@@ -56,11 +56,11 @@ class HungPhatCrawler:
         logger.info("Starting Hùng Phát crawl pipeline")
         logger.info("=" * 60)
 
-        # Step 1: Discover
-        pagination_urls = self._discovery.discover_pagination_urls()
-
-        # Step 2: Extract links
-        product_links = self._discovery.extract_product_links(pagination_urls)
+        # Step 1+2: product links from the sitemap; the old pagination listing as a fallback
+        product_links = self._discovery.discover_from_sitemap()
+        if not product_links:
+            pagination_urls = self._discovery.discover_pagination_urls()
+            product_links = self._discovery.extract_product_links(pagination_urls)
         if limit:
             product_links = product_links[:limit]
             logger.info(f"Limit applied: processing {len(product_links)} links")

@@ -9,7 +9,7 @@ import logging
 import math
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Optional
 
@@ -117,6 +117,10 @@ def group_document(items: list[CatalogItem]) -> str:
             parts.append(f"Kích thước chi tiết: {p.dimensions}")
         if p.weight:
             parts.append(f"Trọng lượng: {p.weight}")
+        if p.capacity:
+            parts.append(f"Dung tích: {p.capacity}")
+        if p.load:
+            parts.append(f"Sức chứa: {p.load}")
         if p.colors:
             parts.append("Màu sắc: " + ", ".join(p.colors))
         extra = [f for f in p.features if f not in common]
@@ -125,6 +129,8 @@ def group_document(items: list[CatalogItem]) -> str:
         if p.url:
             parts.append(f"Link: {p.url}")
         lines.append(f"- {p.size or p.name} (mã {p.id}): " + "; ".join(parts))
+    if first.warranty:
+        lines.append(f"Bảo hành: {first.warranty}")
     if first.description:
         lines.append(f"Mô tả: {first.description}")
     return "\n".join(lines)
@@ -197,6 +203,16 @@ class FilteredRetriever(Retriever):
         sims = self._matrix @ vector
 
         active = set(c.filters())
+        unpriced = False
+        if "price" in active or c.sort in ("price_asc", "price_desc"):
+            # the real catalog has no prices ("Yêu cầu báo giá"): a price filter or sort would only exclude
+            # everything and make the bot claim "nothing under X". Drop it and say prices are not listed.
+            others = active - {"price"}
+            if not any(item.price is not None for item in items if matches(item, c, others)):
+                unpriced = True
+                active = others
+                c = replace(c, price_min=None, price_max=None,
+                            sort=None if c.sort in ("price_asc", "price_desc") else c.sort)
         passing = [i for i, item in enumerate(items) if matches(item, c, active)]
         relaxed: tuple[str, ...] = ()
         if active and not passing:
@@ -232,6 +248,7 @@ class FilteredRetriever(Retriever):
             relaxed=relaxed,
             complete=bool(active) and not relaxed and len(ranked) <= k,
             embed_ms=embed_ms,
+            unpriced=unpriced,
         )
 
     @staticmethod

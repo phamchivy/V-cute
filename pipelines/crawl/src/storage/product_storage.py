@@ -146,6 +146,8 @@ class ProductStorage:
                 "brand": product.brand,
                 "category": product.category,
                 "subcategory": product.subcategory,
+                "sku": product.sku,
+                "site_category": product.site_category,
             },
             "specifications": {
                 "material": product.material,
@@ -159,6 +161,7 @@ class ProductStorage:
                     "dimensions": v.dimensions,
                     "weight": v.weight,
                     "capacity": v.capacity,
+                    "load": v.load,
                     "price": v.price,
                 }
                 for v in product.variants

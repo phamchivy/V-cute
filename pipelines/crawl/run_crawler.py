@@ -75,7 +75,7 @@ def run_process(cfg: CrawlerConfig, logger) -> None:
     report = processor.generate_summary_report(df)
     report_path = cfg.metadata_dir / "analysis_report.json"
     with open(report_path, "w", encoding="utf-8") as f:
-        json.dump(report, f, ensure_ascii=False, indent=2)
+        json.dump(report, f, ensure_ascii=False, indent=2, default=lambda o: o.item() if hasattr(o, 'item') else str(o))
     logger.info(f"Report saved to: {report_path}")
 
 

@@ -22,9 +22,10 @@ class DataProcessor:
                 'category': item['product_info']['category'],
                 'subcategory': item['product_info']['subcategory'],
                 'material': item['specifications']['material'],
-                'size': item['specifications']['size'],
-                'dimensions': item['specifications']['dimensions'],
-                'weight': item['specifications']['weight'],
+                # sizes / dimensions / weights live in the variants (one per size)
+                'size': ', '.join(v.get('size', '') for v in item.get('variants', []) if v.get('size')),
+                'dimensions': ', '.join(v.get('dimensions', '') for v in item.get('variants', []) if v.get('dimensions')),
+                'weight': ', '.join(v.get('weight', '') for v in item.get('variants', []) if v.get('weight')),
                 'features_count': len(item['specifications']['features']),
                 'features': '|'.join(item['specifications']['features']),
                 'has_images': len(item['images']['main']) > 0,
@@ -105,7 +106,7 @@ class DataProcessor:
         report = {
             'crawl_summary': {
                 'total_products': len(df),
-                'crawl_date': datetime.now().isoformat(),
+                'crawl_date': datetime.datetime.now().isoformat(),
                 'unique_categories': df['category'].nunique(),
                 'unique_materials': df['material'].nunique()
             },

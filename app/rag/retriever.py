@@ -31,6 +31,7 @@ class SearchResult:
     relaxed: tuple[str, ...] = ()  # filters dropped because nothing matched them all
     complete: bool = False  # `products` contains every product line that satisfies the filters
     embed_ms: float = 0.0  # time spent embedding the query (part of the retrieval time)
+    unpriced: bool = False  # the customer asked about price, but none of the candidate products has a price
 
     @property
     def product_ids(self) -> list[str]:

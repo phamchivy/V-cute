@@ -67,6 +67,28 @@ class LinkDiscovery:
         logger.info(f"Generated {len(urls)} pagination URLs")
         return urls
 
+    def discover_from_sitemap(self, sitemap_path: str = "/product-sitemap.xml") -> list[dict]:
+        """Product URLs from the WordPress/Yoast product sitemap (Vietnamese pages only).
+
+        The site moved to WooCommerce: `/collections/all?page=N` now redirects to `/san-pham/` and ignores
+        the page number, and its links are mostly category pages. The sitemap lists every product once.
+        """
+        response = self._fetcher.get(urljoin(self._base_url, sitemap_path))
+        if not response:
+            return []
+        locs = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", response.text)
+        links, seen = [], set()
+        for url in locs:
+            path = url.split(self._base_url, 1)[-1]
+            if "/wp-content/" in path or path.startswith("/en/") or path.rstrip("/") in ("", "/san-pham"):
+                continue
+            if url not in seen:
+                seen.add(url)
+                links.append({"url": url, "source_page": sitemap_path, "title": ""})
+        logger.info(f"Sitemap: {len(links)} product links")
+        self._save_metadata(links, "product_links.json")
+        return links
+
     def extract_product_links(self, pagination_urls: list[str]) -> list[dict]:
         """
         Extract tất cả product links từ danh sách pagination URLs.

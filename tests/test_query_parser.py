@@ -124,3 +124,23 @@ def test_product_attributes():
     assert attr.family_name("Vali A (20 inch)") == "Vali A"
     assert attr.material_groups("Vali nhựa", "Nhựa ABS + PC") == {"nhua", "abs", "pc"}
     assert attr.category_group("Túi du lịch") == "tui" and attr.category_group("", "Balo laptop X") == "balo"
+
+
+# -- H-3: vocabulary of the real catalog ---------------------------------------------------------------------
+@pytest.mark.parametrize("text,expected", [
+    ("vali khung nhôm 24 inch", {"category": "vali", "material": "nhom", "size_inch": 24.0}),
+    ("phụ kiện vali", {"category": "phukien"}),
+    ("thay bánh xe vali", {"category": "phukien", "features": ("banh xe",)}),
+    ("vali có bánh xe êm", {"category": "vali", "features": ("banh xe",)}),
+    ("vali nhóm mình đi chơi", {"category": "vali"}),  # "nhóm" is not aluminium
+    ("balo màu xanh than", {"category": "balo", "colors": ("xanh than",)}),
+    ("túi màu ghi", {"category": "tui", "colors": ("xam",)}),
+    ("vali 20’’ dưới 1.500.000 VNĐ", {"category": "vali", "size_inch": 20.0, "price_max": 1500000}),
+    ("vali 24 icnh", {"category": "vali", "size_inch": 24.0}),
+    ("vali 20' màu kem", {"category": "vali", "size_inch": 20.0, "colors": ("kem",)}),
+    ("balo size M", {"category": "balo"}),  # letter sizes: no filter (the catalog has none)
+    ("vali 2 triệu rưỡi trở xuống", {"category": "vali", "price_max": 2500000}),
+    ("balo 800.000đ đổ lại", {"category": "balo", "price_max": 800000}),
+])
+def test_real_catalog_vocabulary(text, expected):
+    assert parse(text).as_dict() == expected

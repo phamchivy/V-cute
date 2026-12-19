@@ -26,8 +26,8 @@ APPROX_TOLERANCE = 1.1  # "tầm 1 triệu" accepts up to 1.1 triệu
 
 @dataclass(frozen=True)
 class QueryConstraints:
-    category: Optional[str] = None  # vali | balo | tui
-    material: Optional[str] = None  # nhua | vai | abs | pc | pp | da
+    category: Optional[str] = None  # vali | balo | tui | phukien
+    material: Optional[str] = None  # nhua | vai | abs | pc | pp | da | nhom
     size_inch: Optional[float] = None
     colors: tuple[str, ...] = ()  # folded colour keys, any of them
     features: tuple[str, ...] = ()  # all of them
@@ -89,7 +89,15 @@ def _num_text(value: float) -> str:
 
 
 # -- category / material / features ------------------------------------------------------------------
+_ACCESSORY = re.compile(
+    r"\bphu kien\b|\bthay (?:the )?(?:banh xe|tay keo|khoa so|num de)\b|\bnum de\b"
+    r"|\b(?:banh xe|tay keo|khoa so) (?:vali )?(?:de )?thay\b"
+)
+
+
 def _category(lower: str, t: str) -> Optional[str]:
+    if _ACCESSORY.search(t):  # "phụ kiện vali", "thay bánh xe vali": spare parts, not a suitcase
+        return "phukien"
     found = set()
     if re.search(r"\bva ?l[iy]\b|\bvali\w*", t):
         found.add("vali")
@@ -117,6 +125,9 @@ def _material(lower: str, t: str) -> Optional[str]:
         found.add("vai")
     if re.search(r"\b(?:túi|ví|balo|ba lô|vali) da\b|\bda (?:thật|bò|pu)\b", lower):
         found.add("da")
+    # folded "nhom" is also "nhóm" (group): trust it with diacritics or as "khung nhom" / "nhom nguyen khoi"
+    if re.search(r"\bnhôm\b", lower) or re.search(r"\bkhung nhom\b|\bnhom nguyen khoi\b", t):
+        return "nhom"
     specific = found & set(attr.PLASTICS)
     groups = found - set(attr.PLASTICS)
     if specific:

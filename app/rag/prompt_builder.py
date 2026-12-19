@@ -23,8 +23,21 @@ def _load_section(text: str, section: str) -> str:
     return text[start : end if end != -1 else len(text)].strip()
 
 
+UNPRICED_NOTE = (
+    "GIÁ: các sản phẩm dưới đây CHƯA CÓ GIÁ niêm yết (Giá: liên hệ). Không đoán giá, không nói mẫu nào rẻ hơn "
+    "hay đắt hơn, không nói shop có hay không có mẫu trong mức giá đó; mời khách nhắn \"gặp nhân viên\" để được báo giá."
+)
+
+
 def search_note(result: SearchResult) -> str:
     """What the catalog search established, so the model can (or must not) say "all", "none", "cheapest"."""
+    note = _filter_note(result)
+    if getattr(result, "unpriced", False):
+        note = f"{note}\n{UNPRICED_NOTE}" if note else UNPRICED_NOTE
+    return note
+
+
+def _filter_note(result: SearchResult) -> str:
     c = result.constraints
     if not result.filtered or c is None or not c.filters():
         return ""

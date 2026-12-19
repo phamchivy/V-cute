@@ -36,6 +36,9 @@ class Product(BaseModel):
     features: list[str] = Field(default_factory=list)
     dimensions: str = ""
     weight: str = ""
+    capacity: str = ""  # "Dung tích" (litres)
+    load: str = ""  # "Sức chứa" (kg of luggage)
+    warranty: str = ""
     description: str = ""
     url: str = ""
     family: str = ""  # product line shared by the size variants; derived from the id when empty
@@ -83,6 +86,12 @@ class Product(BaseModel):
             lines.append(f"Kích thước chi tiết: {self.dimensions}")
         if self.weight:
             lines.append(f"Trọng lượng: {self.weight}")
+        if self.capacity:
+            lines.append(f"Dung tích: {self.capacity}")
+        if self.load:
+            lines.append(f"Sức chứa: {self.load}")
+        if self.warranty:
+            lines.append(f"Bảo hành: {self.warranty}")
         if self.description:
             lines.append(f"Mô tả: {self.description}")
         if self.url:
@@ -111,6 +120,9 @@ class Product(BaseModel):
             "features": attr.join_list(self.features),
             "dimensions": self.dimensions,
             "weight": self.weight,
+            "capacity": self.capacity,
+            "load": self.load,
+            "warranty": self.warranty,
             "description": self.description,
             "url": self.url,
             # filter fields
@@ -152,20 +164,42 @@ def _split_list(value: Any, sep: str = "|") -> list[str]:
     return [part.strip() for part in str(value).split(sep) if part.strip()]
 
 
+_CRAWLER_SIZE = re.compile(r"(\d{2}(?:[.,]\d)?)\s*(?:inch|icnh|inh|in\b|\"|″|′|'|”|’)", re.IGNORECASE)
+
+
+def normalize_size(value: Any) -> str:
+    """Crawler size cell -> 'N inch': '20’’', '24 icnh', '20' -> '20 inch'; anything else unchanged."""
+    text = str(value or "").strip()
+    m = _CRAWLER_SIZE.search(text) or re.fullmatch(r"(\d{2})", text)
+    return f"{m.group(1)} inch" if m else text
+
+
+def _site_categories(info: dict[str, Any]) -> tuple[str, str]:
+    """(category, subcategory). The site breadcrumb ("Vali Nhựa > Vali Dây Khóa > Vali nhựa PP") is in
+    Vietnamese: the most specific level is the category, the top level the subcategory. Older crawls only have
+    the classifier's English keys ("plastic_suitcase")."""
+    crumbs = [c.strip() for c in str(info.get("site_category") or "").split(">") if c.strip()]
+    if not crumbs:
+        return info.get("category", ""), info.get("subcategory", "")
+    return crumbs[-1], (crumbs[0] if len(crumbs) > 1 else "")
+
+
 def from_crawler_item(item: dict[str, Any]) -> list[Product]:
     """One crawler product (raw JSON) -> one Product per variant (as the crawler CSV does)."""
     info = item.get("product_info", {})
     spec = item.get("specifications", {})
     meta = item.get("metadata", {})
     variants = item.get("variants") or [{}]
+    category, subcategory = _site_categories(info)
     base = {
         "name": info.get("name", ""),
-        "category": info.get("category", ""),
-        "subcategory": info.get("subcategory", ""),
+        "category": category,
+        "subcategory": subcategory,
         "brand": info.get("brand", ""),
         "material": spec.get("material", ""),
         "colors": _split_list(spec.get("color_options")),
         "features": _split_list(spec.get("features")),
+        "warranty": spec.get("warranty", ""),
         "description": meta.get("description", ""),
         "url": meta.get("source_url", ""),
     }
@@ -173,17 +207,20 @@ def from_crawler_item(item: dict[str, Any]) -> list[Product]:
     for i, v in enumerate(variants, 1):
         pid = info.get("id", "")
         name = base["name"]
+        size = normalize_size(v.get("size"))
         if len(variants) > 1:
             pid = f"{pid}_V{i}"
-            if v.get("size"):
-                name = f"{name} ({v['size']})"
+            if size:
+                name = f"{name} ({size})"
         products.append(
             Product(
                 **{**base, "name": name},
                 id=pid,
-                size=v.get("size", ""),
+                size=size,
                 dimensions=v.get("dimensions", ""),
                 weight=v.get("weight", ""),
+                capacity=v.get("capacity", ""),
+                load=v.get("load", ""),
                 price=parse_price(v.get("price")),
             )
         )
