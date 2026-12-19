@@ -20,6 +20,7 @@ from typing import Iterable, Optional, Sequence
 
 from app.data import attributes as attr
 from app.data.attributes import fold
+from app.rag.comparison import check_claims, compute_facts
 from app.rag.query_parser import price_amounts
 from app.rag.retriever import RetrievedProduct, SearchResult
 
@@ -92,14 +93,16 @@ class GuardReport:
     bad_sizes: list[float] = field(default_factory=list)
     english: list[str] = field(default_factory=list)
     promises: list[str] = field(default_factory=list)  # kinds from PROMISES
+    comparisons: list[str] = field(default_factory=list)  # claims the comparison facts contradict (P0.6-3)
 
     @property
     def ok(self) -> bool:
-        return not (self.bad_prices or self.bad_sizes or self.english or self.promises)
+        return not (self.bad_prices or self.bad_sizes or self.english or self.promises or self.comparisons)
 
     @property
     def kinds(self) -> list[str]:
-        pairs = (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english), ("promise", self.promises))
+        pairs = (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english), ("promise", self.promises),
+                 ("comparison", self.comparisons))
         return [k for k, v in pairs if v]
 
     def problems(self) -> list[str]:
@@ -109,6 +112,7 @@ class GuardReport:
             out.append("có từ tiếng Anh: " + ", ".join(self.english))
         if self.promises:
             out.append("hứa việc V-Cute không làm được (" + "; ".join(PROMISE_LABELS[k] for k in self.promises) + ")")
+        out += self.comparisons
         return out
 
 
@@ -151,7 +155,8 @@ class AnswerGuard:
         bad_sizes = sorted(s for s in _sizes(answer) if s not in allowed_sizes)
 
         vocabulary = re.findall(r"[^\W\d_]+", fold(context + "\n" + customer))
-        return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary), promises(answer, self.shop_info))
+        return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary), promises(answer, self.shop_info),
+                           check_claims(answer, compute_facts(products)))
 
 
 def correction_note(report: GuardReport) -> str:
@@ -159,7 +164,8 @@ def correction_note(report: GuardReport) -> str:
         "Câu trả lời vừa rồi có lỗi: " + "; ".join(report.problems()) + ". "
         "Hãy viết lại câu trả lời cho khách: chỉ dùng đúng giá và size có trong danh sách sản phẩm, "
         "không dùng từ tiếng Anh, không hứa gửi ảnh, giảm giá, nhận/giữ đơn, gọi điện, còn hàng hay thời gian giao "
-        "(việc đó nhân viên làm: mời khách nhắn \"gặp nhân viên\"), giữ đúng các quy tắc xưng hô và trình bày."
+        "(việc đó nhân viên làm: mời khách nhắn \"gặp nhân viên\"), so sánh đúng theo phần SỰ THẬT SO SÁNH, "
+        "giữ đúng các quy tắc xưng hô và trình bày."
     )
 
 

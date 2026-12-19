@@ -159,9 +159,9 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 - [x] Guard patterns (normalised, no-diacritics too): "gửi ảnh/hình", "báo giá tốt", "giảm giá", "chốt đơn", "đặt hàng giúp", "giữ hàng", "gọi điện", "còn hàng" … → one rewrite with a correction note; then fallback that offers "gặp nhân viên". Tests.
 
 ## P0.6-3 Correct comparisons and fit to need
-- [ ] Compute facts in code from the candidate products: lightest / cheapest / most expensive per size and overall, weight and price differences. Put them in the prompt as a short "Sự thật so sánh" block; prompt rule: comparisons and superlatives must follow this block.
-- [ ] Guard: superlative or comparative claims ("nhẹ nhất", "rẻ nhất", "nhẹ hơn", "thường nhẹ hơn" …) that contradict the facts → rewrite. Covers eval q07.
-- [ ] Trip-length hint in the parser: 1–3 ngày → 18–20", 4–7 ngày / 1 tuần → 24", dài ngày / > 7 ngày / du học → 28". Use it as a soft ranking boost (not a hard filter); the first product shown must fit the need. Covers q23.
+- [x] Compute facts in code from the candidate products: lightest / cheapest / most expensive per size and overall, weight and price differences. Put them in the prompt as a short "Sự thật so sánh" block; prompt rule: comparisons and superlatives must follow this block.
+- [x] Guard: superlative or comparative claims ("nhẹ nhất", "rẻ nhất", "nhẹ hơn", "thường nhẹ hơn" …) that contradict the facts → rewrite. Covers eval q07.
+- [x] Trip-length hint in the parser: 1–3 ngày → 18–20", 4–7 ngày / 1 tuần → 24", dài ngày / > 7 ngày / du học → 28". Use it as a soft ranking boost (not a hard filter); the first product shown must fit the need. Covers q23.
 
 ## P0.6-4 Tone and templates
 - [ ] Softer cute voice for a friendly female shop assistant: "dạ", "nha", "nè", "ạ" welcome; one light warm phrase allowed; ≤ 2 emoji; still no teencode, no pet names, no English.

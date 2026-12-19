@@ -337,3 +337,11 @@ def test_system_prompt_lists_what_v_cute_cannot_do(bot):
     bot.say("vali 20 inch")
     system = bot.llm.calls[-1][0]["content"]
     assert "Em CHƯA làm được" in system and "gửi ảnh" in system and "giữ đơn hàng" in system
+
+
+def test_comparison_facts_in_prompt_and_wrong_claim_rewritten(bot):
+    bot.llm.script = ["Dạ nhìn chung vali vải thường nhẹ hơn vali nhựa cùng size ạ.",
+                      "Dạ ở size 24 inch, StartUp 505 nhẹ nhất (3,1 kg) ạ."]
+    answer = bot.services.orchestrator.answer(CUSTOMER, "Vali vải hay vali nhựa nhẹ hơn?")
+    assert "SỰ THẬT SO SÁNH" in bot.llm.calls[0][-1]["content"]
+    assert answer.guard == "regenerated" and answer.problems == ["comparison"]

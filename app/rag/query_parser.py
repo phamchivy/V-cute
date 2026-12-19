@@ -35,6 +35,8 @@ class QueryConstraints:
     price_max: Optional[int] = None
     sort: Optional[str] = None  # price_asc | price_desc | weight_asc
     size_cmp: Optional[str] = None  # larger | smaller ("còn size lớn hơn không?")
+    trip_sizes: tuple[float, ...] = ()  # sizes that fit the trip length (soft ranking, not a filter)
+    trip: str = ""  # Vietnamese label of the trip length, for the prompt ("dài ngày (trên 1 tuần)")
 
     def filters(self) -> tuple[str, ...]:
         """Names of the hard filters that are set, in a fixed order."""
@@ -54,10 +56,10 @@ class QueryConstraints:
         return tuple(out)
 
     def is_empty(self) -> bool:
-        return not self.filters() and not self.sort and not self.size_cmp
+        return not self.filters() and not self.sort and not self.size_cmp and not self.trip_sizes
 
     def as_dict(self) -> dict[str, Any]:
-        return {k: v for k, v in asdict(self).items() if v not in (None, ())}
+        return {k: v for k, v in asdict(self).items() if v not in (None, (), "")}
 
     def describe(self) -> str:
         """Vietnamese description of the filters, for the prompt: 'vali nhựa, size 20 inch, giá dưới 800.000đ'."""
@@ -303,6 +305,48 @@ def _price(t: str) -> tuple[Optional[int], Optional[int]]:
     return price_min, price_max
 
 
+# -- trip length -> suitcase size (soft hint) -----------------------------------------------------------------
+TRIP_SHORT, TRIP_WEEK, TRIP_LONG = (18.0, 20.0), (24.0,), (28.0,)
+TRIP_LABELS = {TRIP_SHORT: "ngắn ngày (1-3 ngày)", TRIP_WEEK: "khoảng 4-7 ngày", TRIP_LONG: "dài ngày (trên 1 tuần)"}
+_NUMBER_WORDS = {"mot": 1, "hai": 2, "ba": 3, "bon": 4, "tu": 4, "nam": 5, "sau": 6, "bay": 7, "tam": 8, "chin": 9, "muoi": 10}
+_DAYS_RE = re.compile(
+    r"\b(\d{1,2}|mot|hai|ba|bon|tu|nam|sau|bay|tam|chin|muoi)(?:\s*(?:-|den|toi|~)\s*(\d{1,2}|hai|ba|bon|nam|sau|bay))?\s*"
+    r"(ngay|dem|tuan|thang)\b"
+)
+_LONG_RE = re.compile(r"\b(?:dai ngay|di lau|du hoc|dinh cu|xuat khau lao dong|di xkld|nua thang|ca thang)\b")
+_SHORT_RE = re.compile(r"\b(?:ngan ngay|cuoi tuan|di gan|cong tac ngan)\b")
+_NOT_A_TRIP = re.compile(r"\b(?:giao|ship|nhan hang|bao hanh|doi tra|tra hang)\b")
+
+
+def _trip(t: str) -> tuple[tuple[float, ...], str]:
+    """'đi 3 ngày' -> (18, 20); '1 tuần' -> (24,); 'dài ngày', 'du học', > 7 ngày -> (28,). With a Vietnamese label."""
+    sizes = _trip_sizes(t)
+    return sizes, TRIP_LABELS.get(sizes, "")
+
+
+def _trip_sizes(t: str) -> tuple[float, ...]:
+    if _NOT_A_TRIP.search(t):  # "giao 2-3 ngày", "bảo hành 1 tháng"
+        return ()
+    if _LONG_RE.search(t):
+        return TRIP_LONG
+    m = _DAYS_RE.search(t)
+    if m:
+        def num(x: str) -> int:
+            return int(x) if x.isdigit() else _NUMBER_WORDS[x]
+
+        n = num(m.group(2) or m.group(1))
+        unit = m.group(3)
+        days = n * {"ngay": 1, "dem": 1, "tuan": 7, "thang": 30}[unit]
+        if days <= 3:
+            return TRIP_SHORT
+        if days <= 7:
+            return TRIP_WEEK
+        return TRIP_LONG
+    if _SHORT_RE.search(t):
+        return TRIP_SHORT
+    return ()
+
+
 def _sort(t: str) -> Optional[str]:
     if re.search(r"\bnhe nhat\b|\bnao\b.*\bnhe hon\b", t):  # "cái nào nhẹ hơn", not "vải hay nhựa nhẹ hơn"
         return "weight_asc"
@@ -319,6 +363,7 @@ def parse(text: str) -> QueryConstraints:
     t = fold(text)
     size = _size(lower, t)
     price_min, price_max = _price(t)
+    trip_sizes, trip = _trip(t)
     return QueryConstraints(
         category=_category(lower, t),
         material=_material(lower, t),
@@ -329,6 +374,8 @@ def parse(text: str) -> QueryConstraints:
         price_max=price_max,
         sort=_sort(t),
         size_cmp=None if size is not None else _size_cmp(t),
+        trip_sizes=trip_sizes,
+        trip=trip,
     )
 
 
@@ -346,6 +393,8 @@ def merge(current: QueryConstraints, previous: QueryConstraints) -> QueryConstra
         features=tuple(dict.fromkeys(previous.features + current.features)),
         price_min=current.price_min if has_price else previous.price_min,
         price_max=current.price_max if has_price else previous.price_max,
+        trip_sizes=current.trip_sizes or previous.trip_sizes,
+        trip=current.trip or previous.trip,
     )
 
 

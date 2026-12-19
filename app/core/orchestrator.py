@@ -15,6 +15,7 @@ from app.core.state_store import StateStore
 from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
 from app.rag.answer_guard import AnswerGuard, correction_note, safe_answer
+from app.rag.comparison import compute_facts
 from app.rag.persona import address_form, fix_address, self_identification, tidy
 from app.rag.prompt_builder import PromptBuilder, search_note
 from app.rag.query_parser import parse_conversation
@@ -254,7 +255,9 @@ class Orchestrator:
         if identified:
             self.store.set_address(customer, identified)
         address = address_form(customer_texts, identified or self.store.get_address(customer))
-        messages = self.prompts.build(question, result.products, history, note=search_note(result), address=address)
+        facts = compute_facts(result.products).block()
+        messages = self.prompts.build(question, result.products, history, note=search_note(result), address=address,
+                                      facts=facts)
         try:
             raw = self._complete(messages, stats)
         except LLMError as exc:

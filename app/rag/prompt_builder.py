@@ -31,10 +31,19 @@ UNPRICED_NOTE = (
 
 def search_note(result: SearchResult) -> str:
     """What the catalog search established, so the model can (or must not) say "all", "none", "cheapest"."""
-    note = _filter_note(result)
+    notes = [_filter_note(result), trip_note(result.constraints)]
     if getattr(result, "unpriced", False):
-        note = f"{note}\n{UNPRICED_NOTE}" if note else UNPRICED_NOTE
-    return note
+        notes.append(UNPRICED_NOTE)
+    return "\n".join(n for n in notes if n)
+
+
+def trip_note(c) -> str:
+    """The size that fits the trip the customer described (soft hint: the list is ranked by it, not filtered)."""
+    if c is None or not getattr(c, "trip_sizes", ()) or c.size_inch is not None or c.category not in (None, "vali"):
+        return ""
+    sizes = " hoặc ".join(f"{int(s)} inch" for s in c.trip_sizes)
+    return (f"NHU CẦU: khách đi {c.trip} → size vali hợp nhất là {sizes}. Sản phẩm đầu tiên giới thiệu phải có size đó "
+            "(nêu đúng size đó, kèm giá và trọng lượng của size đó); size khác chỉ nhắc sau, nếu cần.")
 
 
 def _filter_note(result: SearchResult) -> str:
@@ -75,11 +84,13 @@ class PromptBuilder:
         self.template = _load_section(templates, SECTION)
 
     @staticmethod
-    def format_products(products: Sequence[RetrievedProduct], note: str = "") -> str:
+    def format_products(products: Sequence[RetrievedProduct], note: str = "", facts: str = "") -> str:
         body = (
             "\n\n".join(f"Sản phẩm {i} (mã {p.id}):\n{p.document}" for i, p in enumerate(products, 1))
             if products else NO_PRODUCTS
         )
+        if facts and products:
+            body = f"{body}\n\n{facts}"
         return f"{note}\n\n{body}" if note else body
 
     def build(
@@ -89,6 +100,7 @@ class PromptBuilder:
         history: Sequence[tuple[str, str]] = (),
         note: str = "",
         address: str = "anh/chị",
+        facts: str = "",
     ) -> list[Message]:
         messages: list[Message] = [{"role": "system", "content": self.system_prompt}]
         for role, text in history:
@@ -98,7 +110,7 @@ class PromptBuilder:
                 messages.append({"role": ROLE_MAP[role], "content": content})
         user = self.template.format(
             system_prompt="",  # older templates had this placeholder; the system prompt now has its own message
-            retrieved_products=self.format_products(products, note),
+            retrieved_products=self.format_products(products, note, facts),
             user_question=question,
             address=address,
         ).strip()

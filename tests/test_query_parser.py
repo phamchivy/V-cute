@@ -56,7 +56,7 @@ from app.rag.query_parser import QueryConstraints, merge, parse, parse_conversat
     ("Vali nhựa ABS với PC khác nhau thế nào?", {"category": "vali", "material": "nhua"}),
     ("Vali vải hay vali nhựa nhẹ hơn?", {"category": "vali"}),
     ("đi vài ngày cần vali", {"category": "vali"}),  # "vài" is not "vải"
-    ("tui can vali di 3 ngay", {"category": "vali"}),  # "tui" = "tôi"
+    ("tui can vali di 3 ngay", {"category": "vali", "trip_sizes": (18.0, 20.0), "trip": "ngắn ngày (1-3 ngày)"}),  # "tui" = "tôi"
     ("túi da nữ", {"category": "tui", "material": "da"}),
     ("tui xach cong so dung laptop", {"category": "tui", "features": ("laptop",)}),
     ("Túi kéo có bánh xe", {"category": "tui", "features": ("banh xe",)}),

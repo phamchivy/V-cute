@@ -236,7 +236,10 @@ class FilteredRetriever(Retriever):
                 metadata={
                     "family": group[0].family,
                     "category": group[0].category,
-                    "variants": [{"id": i.product.id, "name": i.product.name, "price": i.price} for i in group],
+                    "variants": [{"id": i.product.id, "name": i.product.name, "price": i.price,
+                                  "size_inch": i.size_inch, "weight_kg": i.weight_kg, "family_name": i.family_name,
+                                  "material": "vai" if "vai" in i.materials else "nhua" if "nhua" in i.materials else ""}
+                                 for i in group],
                 },
                 variant_ids=tuple(item.product.id for item in group),
             ))
@@ -267,6 +270,15 @@ class FilteredRetriever(Retriever):
     @staticmethod
     def _rank_key(members: list[int], items: list[CatalogItem], sims: np.ndarray, c: QueryConstraints,
                   relaxed: tuple[str, ...]) -> tuple:
+        # trip length (P0.6-3): a soft boost, never a filter: lines with a fitting size come first
+        fit = 0
+        if c.trip_sizes and c.size_inch is None and c.category in (None, "vali"):
+            fit = 0 if any(items[i].size_inch in c.trip_sizes for i in members) else 1
+        return (fit, *FilteredRetriever._base_rank_key(members, items, sims, c, relaxed))
+
+    @staticmethod
+    def _base_rank_key(members: list[int], items: list[CatalogItem], sims: np.ndarray, c: QueryConstraints,
+                       relaxed: tuple[str, ...]) -> tuple:
         best = -float(max(sims[i] for i in members))
         if "price" in relaxed:
             return (min(_price_distance(items[i], c) for i in members), best)
