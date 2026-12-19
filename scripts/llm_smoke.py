@@ -20,14 +20,15 @@ def main(argv: list[str]) -> int:
     print(f"provider={llm.name} model={llm.model} ping={llm.ping()}")
     t0 = time.monotonic()
     try:
-        answer = llm.chat([
+        completion = llm.complete([
             {"role": "system", "content": "Bạn là trợ lý tư vấn vali, balo của Hùng Phát. Trả lời bằng tiếng Việt."},
             {"role": "user", "content": question},
         ])
     except LLMError as exc:
         print(f"ERROR after {time.monotonic() - t0:.1f}s: {exc}")
         return 1
-    print(f"latency={time.monotonic() - t0:.1f}s\n{answer}")
+    served = f" served_model={completion.model}" + (f" upstream={completion.upstream}" if completion.upstream else "")
+    print(f"latency={time.monotonic() - t0:.1f}s{served}\n{completion.text}")
     return 0
 
 

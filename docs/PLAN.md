@@ -133,12 +133,13 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
   - `pytest -q`: 279 passed, 1 skipped. `RUN_MODEL_TESTS=1`: pending the bge-m3 download.
 
 ## H-2 OpenRouter provider
-- [ ] `config/models.yaml`: provider `openrouter` (type `openai_compat`, base_url `https://openrouter.ai/api/v1`, api key env `OPENROUTER_API_KEY`, model `qwen/qwen3-14b`); `active: openrouter`.
-- [ ] Generic per-provider `extra_body` (GLM keeps `chat_template_kwargs`; OpenRouter gets `reasoning: {enabled: false}` and optional `provider: {order: [...], allow_fallbacks: true}`) and optional `extra_headers` (`HTTP-Referer`, `X-Title`). No provider-specific code paths.
-- [ ] Log `model` and OpenRouter `provider` from the response; strip any `<think>...</think>` defensively.
-- [ ] `ping()` for OpenRouter (GET `/models` or a 1-token call; cached as before).
-- [ ] Tests with `responses`; `python -m scripts.llm_smoke` returns Vietnamese text.
+- [x] `config/models.yaml`: provider `openrouter` (type `openai_compat`, base_url `https://openrouter.ai/api/v1`, api key env `OPENROUTER_API_KEY`, model `qwen/qwen3-14b`); `active: openrouter`.
+- [x] Generic per-provider `extra_body` (GLM keeps `chat_template_kwargs`; OpenRouter gets `reasoning: {enabled: false}` and optional `provider: {order: [...], allow_fallbacks: true}`) and optional `extra_headers` (`HTTP-Referer`, `X-Title`). No provider-specific code paths.
+- [x] Log `model` and OpenRouter `provider` from the response; strip any `<think>...</think>` defensively.
+- [x] `ping()` for OpenRouter (GET `/models` or a 1-token call; cached as before).
+- [x] Tests with `responses`; `python -m scripts.llm_smoke` returns Vietnamese text.
 - Done when: smoke OK; `/ready` 200 with openrouter active.
+  - Smoke OK (3.2 s, served by DeepInfra, `reasoning: null`). `/ready`: the `llm` check is true with openrouter; the full 200 needs bge-m3 (H-1 download) and is checked in P0.6-7.
 
 ## H-3 Real product data
 - [ ] Check `pipelines/crawl/config/crawl_config.yaml` (target site, delay ≥ 2 s, limits). Install crawler deps into the venv (or a separate venv) and run `python -m pipelines.crawl.run_crawler --mode crawl`, then `--mode process`. Be polite to the site; no parallel hammering.

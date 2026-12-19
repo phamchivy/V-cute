@@ -140,7 +140,8 @@ def test_ollama_complete_reports_usage():
 
 
 def _settings(**kw):
-    base = dict(glm_base_url=BASE, glm_api_key="sk-x", llm_active="", glm_model="", ollama_model="")
+    base = dict(glm_base_url=BASE, glm_api_key="sk-x", llm_active="", glm_model="", ollama_model="",
+                openrouter_api_key="sk-or-x", openrouter_base_url="", openrouter_model="")
     base.update(kw)
     return Settings(_env_file=None, **base)
 
@@ -148,21 +149,94 @@ def _settings(**kw):
 def test_factory_uses_yaml_active():
     cfg = load_models_config("config/models.yaml")
     llm = build_llm(_settings(), cfg)
-    assert llm.name == cfg["llm"]["active"]
+    assert llm.name == cfg["llm"]["active"] == "openrouter"
     assert isinstance(llm, OpenAICompatClient)
-    assert llm.model == cfg["llm"]["providers"]["glm"]["model"]
+    assert llm.model == cfg["llm"]["providers"]["openrouter"]["model"] == "qwen/qwen3-14b"
+    assert llm.base_url == "https://openrouter.ai/api/v1"
     assert llm.timeout_s == cfg["llm"]["timeout_s"] and llm.retries == cfg["llm"]["retries"]
 
 
 def test_factory_env_overrides():
     cfg = load_models_config("config/models.yaml")
     assert isinstance(build_llm(_settings(llm_active="local"), cfg), OllamaClient)
-    assert build_llm(_settings(glm_model="glm-5.3"), cfg).model == "glm-5.3"
+    assert build_llm(_settings(glm_model="glm-5.3"), cfg, name="glm").model == "glm-5.3"
+    glm = build_llm(_settings(llm_active="glm"), cfg)
+    assert glm.name == "glm" and glm.base_url == BASE
+    assert glm.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert "reasoning" not in glm.extra_body
+    custom = build_llm(_settings(openrouter_model="qwen/qwen3-32b", openrouter_base_url="http://proxy.test/v1"), cfg)
+    assert (custom.model, custom.base_url) == ("qwen/qwen3-32b", "http://proxy.test/v1")
 
 
 def test_factory_errors():
     cfg = load_models_config("config/models.yaml")
     with pytest.raises(ValueError, match="GLM_BASE_URL"):
         build_llm(_settings(glm_api_key=""), cfg, name="glm")
+    with pytest.raises(ValueError, match="OPENROUTER_BASE_URL and OPENROUTER_API_KEY"):
+        build_llm(_settings(openrouter_api_key=""), cfg)
     with pytest.raises(ValueError, match="unknown LLM provider"):
         build_llm(_settings(), cfg, name="nope")
+
+
+# --- OpenRouter (same client, configured from config/models.yaml) ------------------------------------
+OR_BASE = "https://openrouter.ai/api/v1"
+
+
+@pytest.fixture
+def openrouter():
+    cfg = load_models_config("config/models.yaml")
+    llm = build_llm(_settings(), cfg)
+    llm._sleep = lambda s: None
+    return llm
+
+
+@responses.activate
+def test_openrouter_payload_headers_and_upstream(openrouter):
+    body = {**_ok("Dạ vali 20 inch hợp đi 2-3 ngày ạ"), "model": "qwen/qwen3-14b", "provider": "DeepInfra",
+            "usage": {"prompt_tokens": 40, "completion_tokens": 12}}
+    responses.post(f"{OR_BASE}/chat/completions", json=body)
+    c = openrouter.complete(MSGS)
+    assert (c.text, c.model, c.upstream, c.prompt_tokens) == ("Dạ vali 20 inch hợp đi 2-3 ngày ạ", "qwen/qwen3-14b", "DeepInfra", 40)
+    req = responses.calls[0].request
+    sent = json.loads(req.body)
+    assert sent["model"] == "qwen/qwen3-14b"
+    assert sent["reasoning"] == {"enabled": False}
+    assert sent["provider"]["allow_fallbacks"] is True
+    assert "chat_template_kwargs" not in sent
+    assert req.headers["Authorization"] == "Bearer sk-or-x"
+    assert req.headers["X-Title"] == "V-Cute"
+
+
+@responses.activate
+def test_openrouter_ping_uses_key_endpoint(openrouter):
+    responses.get(f"{OR_BASE}/key", json={"data": {"label": "x"}})
+    assert openrouter.ping() is True
+    responses.replace(responses.GET, f"{OR_BASE}/key", status=401)
+    assert openrouter.ping() is False
+
+
+@responses.activate
+def test_openrouter_no_upstream_field(openrouter):
+    responses.post(f"{OR_BASE}/chat/completions", json=_ok("ok"))
+    assert openrouter.complete(MSGS).upstream == ""
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("<think>a</think>Dạ có ạ", "Dạ có ạ"),
+    ("<think>\n\n</think>\n\nDạ có ạ", "Dạ có ạ"),
+    ("lý luận...</think>Dạ có ạ", "Dạ có ạ"),  # opening tag eaten by the chat template
+    ("Dạ có ạ <think>còn nghĩ", "Dạ có ạ"),  # cut off while thinking
+    ("Dạ có ạ", "Dạ có ạ"),
+])
+def test_strip_thinking(raw, expected):
+    from app.llm.openai_compat import strip_thinking
+
+    assert strip_thinking(raw) == expected
+
+
+@responses.activate
+def test_only_thinking_is_empty(openrouter):
+    responses.post(f"{OR_BASE}/chat/completions", json=_ok("<think>chưa xong"))
+    with pytest.raises(LLMError) as exc:
+        openrouter.chat(MSGS)
+    assert exc.value.kind == "empty"

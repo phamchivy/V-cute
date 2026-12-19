@@ -117,4 +117,5 @@ def settings(tmp_path):
         handoff_pause_minutes=30,
         glm_base_url="http://llm.test/v1",
         glm_api_key="sk-test",
+        openrouter_api_key="sk-or-test",
     )

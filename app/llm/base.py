@@ -38,6 +38,7 @@ class Completion:
 
     text: str
     model: str = ""  # model id as returned by the API (the gateway may route to another model)
+    upstream: str = ""  # who actually served the call, when the API says so (OpenRouter `provider`)
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None
     attempts: int = 1  # HTTP attempts (1 = no retry)

@@ -114,12 +114,15 @@ def usage_lines(turns: list[Turn]) -> list[str]:
     prompt = [s.prompt_tokens for s in stats if s.prompt_tokens is not None]
     completion = [s.completion_tokens for s in stats if s.completion_tokens is not None]
     models = Counter(s.model for s in stats if s.model)
+    upstreams = Counter(getattr(s, "upstream", "") for s in stats if getattr(s, "upstream", ""))
     tokens = (f"prompt p50 {sc.percentile(prompt, 50):.0f} / p95 {sc.percentile(prompt, 95):.0f}, "
               f"completion p50 {sc.percentile(completion, 50):.0f} / p95 {sc.percentile(completion, 95):.0f}"
               if prompt and completion else "not reported by the API")
     return [
         f"- Tokens per answer: {tokens}.",
         f"- Model returned by the API: {', '.join(f'`{m}` ({n})' for m, n in models.most_common()) or 'not reported'}.",
+        *([f"- Served by (OpenRouter upstream): {', '.join(f'{u} ({n})' for u, n in upstreams.most_common())}."]
+          if upstreams else []),
         f"- LLM calls: {sum(s.llm_calls for s in stats)} for {len(stats)} answers"
         f" ({sum(s.llm_calls > 1 for s in stats)} with a guard retry); HTTP retries: {sum(s.retries for s in stats)}.",
         "",

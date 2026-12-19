@@ -6,6 +6,7 @@ Two sources only:
 """
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -44,16 +45,28 @@ class Settings(BaseSettings):
     state_db_path: Path = Path("state/state.db")
 
     # LLM providers (see config/models.yaml for model names and parameters)
-    llm_active: str = ""  # overrides llm.active in models.yaml when set: glm | local
+    # Each openai_compat provider reads <ENV_PREFIX>_BASE_URL / _API_KEY / _MODEL (env_prefix in models.yaml).
+    llm_active: str = ""  # overrides llm.active in models.yaml when set: openrouter | glm | local
     glm_base_url: str = ""
     glm_api_key: str = ""
     glm_model: str = ""  # overrides llm.providers.glm.model when set
+    openrouter_base_url: str = ""  # empty = llm.providers.openrouter.base_url
+    openrouter_api_key: str = ""
+    openrouter_model: str = ""  # overrides llm.providers.openrouter.model when set
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = ""  # overrides llm.providers.local.model when set
 
     @property
     def models(self) -> dict[str, Any]:
         return load_models_config(str(self.models_config_path))
+
+    def provider_env(self, prefix: str, key: str) -> str:
+        """`<prefix>_<key>` (e.g. OPENROUTER_API_KEY): a settings field if there is one, else the process env."""
+        name = f"{prefix}_{key}".lower()
+        value = getattr(self, name, None)
+        if value is None:
+            value = os.environ.get(name.upper(), "")
+        return str(value or "")
 
     @property
     def graph_messages_url(self) -> str:

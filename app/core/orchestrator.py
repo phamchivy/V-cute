@@ -72,6 +72,7 @@ class AnswerStats:
     prompt_tokens: Optional[int] = None
     completion_tokens: Optional[int] = None
     model: str = ""  # model id as returned by the API
+    upstream: str = ""  # who served it (OpenRouter `provider`), when the API says
 
     def add_call(self, ms: float, completion: Optional[Completion] = None, attempts: int = 1) -> None:
         self.llm_ms += ms
@@ -79,6 +80,7 @@ class AnswerStats:
         self.retries += max((completion.attempts if completion else attempts) - 1, 0)
         if completion:
             self.model = completion.model or self.model
+            self.upstream = completion.upstream or self.upstream
             if completion.prompt_tokens is not None:
                 self.prompt_tokens = (self.prompt_tokens or 0) + completion.prompt_tokens
             if completion.completion_tokens is not None:
@@ -90,6 +92,8 @@ class AnswerStats:
             fields.update(llm_ms=round(self.llm_ms), llm_calls=self.llm_calls, retries=self.retries)
         if self.model:
             fields["model"] = self.model
+        if self.upstream:
+            fields["upstream"] = self.upstream
         if self.prompt_tokens is not None:
             fields["prompt_tokens"] = self.prompt_tokens
         if self.completion_tokens is not None:

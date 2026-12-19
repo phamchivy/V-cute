@@ -1,13 +1,31 @@
 # Model / provider / retrieval knobs.
-# URLs and API keys never go here: they come from env (.env), see .env.example.
+# API keys never go here: they come from env (.env), see .env.example. The only URLs allowed are public
+# provider endpoints as `base_url` defaults (overridable with <ENV_PREFIX>_BASE_URL).
 
 llm:
-  active: glm              # glm | local   (env LLM_ACTIVE overrides)
+  active: openrouter       # openrouter | glm | local   (env LLM_ACTIVE overrides)
   timeout_s: 30            # per attempt
   retries: 1               # extra attempts on timeout, connection error, 429, 5xx
   providers:
-    glm:                   # OpenAI-compatible gateway: GLM_BASE_URL, GLM_API_KEY
+    openrouter:            # home dev: OPENROUTER_API_KEY (OPENROUTER_BASE_URL / OPENROUTER_MODEL optional)
       type: openai_compat
+      env_prefix: OPENROUTER
+      base_url: https://openrouter.ai/api/v1
+      model: qwen/qwen3-14b
+      temperature: 0.5
+      max_tokens: 450
+      ping_path: /key      # checks the key too (GET /models is public)
+      extra_body:
+        reasoning:
+          enabled: false   # Qwen3 thinks by default
+        provider:
+          allow_fallbacks: true
+          # order: [deepinfra, novita]   # optional: preferred upstreams
+      extra_headers:
+        X-Title: V-Cute
+    glm:                   # company gateway (not reachable from home): GLM_BASE_URL, GLM_API_KEY
+      type: openai_compat
+      env_prefix: GLM
       model: glm-4.7-cc    # env GLM_MODEL overrides
       temperature: 0.5
       max_tokens: 450      # answers are <= 120 words (system prompt); room for Vietnamese tokens + emoji

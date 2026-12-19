@@ -42,7 +42,7 @@ Dockerfile, docker-compose.yml, .env.example, .dockerignore
 ## Decisions (do not revisit without asking)
 - Keep Flask. Gunicorn `-w 1 --threads 8` (single process: in-process executor, per-sender locks, SQLite).
 - Webhook: verify `X-Hub-Signature-256` (HMAC SHA256 with `APP_SECRET`) → 403 if bad; always ack 200 fast; process in `ThreadPoolExecutor`; dedup by `mid`; per-`sender_id` lock for ordering.
-- LLM via `llm/factory.py` only; providers in `config/models.yaml` (`active: glm|local`). LLM timeout ~30s → polite fallback message, never silence.
+- LLM via `llm/factory.py` only; providers in `config/models.yaml` (`active: openrouter|glm|local`; vendor differences only as `extra_body` / `extra_headers` there). LLM timeout ~30s → polite fallback message, never silence.
 - No LlamaIndex, no faiss, no `ollama` SDK. Custom RAG only. Chroma: `anonymized_telemetry=False`, always pass our own embeddings.
 - Conversation history: last 4–6 turns into the prompt.
 - Bot on/off & handoff (per sender, stored in SQLite):
