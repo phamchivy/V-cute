@@ -68,7 +68,7 @@ def test_false_claims_are_caught(vali_facts, answer):
 def test_guard_reports_comparisons(retriever):
     q = "vali nào nhẹ nhất"
     products = retriever.retrieve(q, 6, parse(q)).products
-    report = AnswerGuard().check("Dạ vali 2103 size 28 inch là mẫu nhẹ nhất ạ.", products)
+    report = AnswerGuard().check("Dạ vali 2103 size 28 inch là mẫu nhẹ nhất ạ, giá 1.790.000đ.", products)
     assert report.kinds == ["comparison"] and "SỰ THẬT SO SÁNH" in report.problems()[0]
 
 

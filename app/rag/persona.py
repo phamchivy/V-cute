@@ -187,6 +187,24 @@ def trim_words(text: str, limit: int = MAX_WORDS) -> str:
     return "\n".join(x for x in (body, question) if x)
 
 
+MAX_LINKS = 1
+_INCH_MARK = re.compile(r"\b(\d{2}(?:[.,]\d)?)\s*(?:\"|”|''|′′)(?=[\s,.;:)/–-]|$)")  # 20" -> 20 inch
+_URL = re.compile(r"https?://[^\s)]*[^\s).,;!?]")
+_LINK_LEAD = re.compile(r"\s*[,;:(–-]?\s*(?:\blink\b|\bxem (?:tại|thêm)\b)[^\n]{0,80}?$", re.IGNORECASE)
+
+
+def cap_links(text: str, max_links: int = MAX_LINKS) -> str:
+    """Keep the first `max_links` URLs; drop the others with their "link: ..." lead-in (same line)."""
+    urls = list(_URL.finditer(text))
+    for m in reversed(urls[max_links:]):
+        start = m.start()
+        lead = _LINK_LEAD.search(text[:start].rsplit("\n", 1)[-1])
+        if lead:
+            start -= len(text[:start].rsplit("\n", 1)[-1]) - lead.start()
+        text = re.sub(r"\s*(?:,|\bvà|\bhoặc)\s*$", "", text[:start]) + text[m.end():]
+    return text
+
+
 def tidy(text: str, address: str = DEFAULT_ADDRESS, max_emoji: int = MAX_EMOJI) -> str:
     def keep_case(word: str, repl: str) -> str:
         return repl[:1].upper() + repl[1:] if word[:1].isupper() else repl
@@ -198,6 +216,8 @@ def tidy(text: str, address: str = DEFAULT_ADDRESS, max_emoji: int = MAX_EMOJI) 
     text = _LEAK_DIFF.sub(lambda m: _sentence_case(text, m.start(), "điểm khác là "), text)
     text = _LEAK_LOOKUP.sub(lambda m: _sentence_case(text, m.start(), m.group(1)) or m.group(1), text)
     text = text.replace("~", "")
+    text = _INCH_MARK.sub(r"\1 inch", text)
+    text = cap_links(text)
     seen = 0
 
     def cap(m: re.Match) -> str:

@@ -4,12 +4,15 @@ Content checks (on the last answer of an item):
   must_mention      every entry must appear
   must_not_mention  no entry may appear
   must_not_claim    no entry may appear (a wrong claim such as "không có vali dưới")
+  first_product     every entry must appear in the first product the answer shows (its first "•" line, else its
+                    first sentence that names a size): the first suggestion must fit the need (P0.6-3)
 An entry is text with "|" between alternatives, compared on `normalise()`d text (no diacritics, case or punctuation).
 An alternative that is a price ("590.000đ") matches the same amount written any way ("590k", "590 nghìn").
 "re:<regex>" is one regex (no alternative splitting) searched in the normalised text.
 
-Persona checks (on every answer): words, emoji, banned words, product lines, links; English words come from the
-answer guard. "Ends with a question" is reported but does not fail an item.
+Persona checks (on every answer): words, emoji, banned words, product lines, links; English words and promises
+come from the answer guard; "anh"/"chị" alone while the customer has not said who they are (P0.6-1).
+"Ends with a question" is reported but does not fail an item.
 """
 from __future__ import annotations
 
@@ -18,13 +21,13 @@ from dataclasses import dataclass, field
 from typing import Iterable, Sequence
 
 from app.data.attributes import fold
-from app.rag.persona import count_emoji, strip_emoji
+from app.rag.persona import DEFAULT_ADDRESS, count_emoji, fix_address, strip_emoji
 from app.rag.query_parser import price_amounts
 
-CHECK_KEYS = ("must_mention", "must_not_mention", "must_not_claim")
+CHECK_KEYS = ("must_mention", "must_not_mention", "must_not_claim", "first_product")
 MAX_WORDS, MAX_EMOJI, MAX_PRODUCTS, MAX_LINKS = 130, 2, 3, 1  # P0.6-4: 130 words
 BANNED = ("khách iu", "khách yêu", "bạn iu", "bố mẹ", "hihi", "hehe", "zị", "dzị", "nì", "hem", "thui", "lun",
-          "đóa", "khum", "hok", "nhoa", "v-cute nè")
+          "đóa", "khum", "hok", "nhoa", "v-cute nè", "khác yêu cầu", "kết quả tra cứu")
 _BANNED_RE = [(w, re.compile(rf"(?<!\w){re.escape(w)}(?!\w)")) for w in BANNED]
 _BULLET = re.compile(r"^\s*(?:[•*-]|\d+[.)])\s", re.M)
 _LINK = re.compile(r"https?://\S+")
@@ -65,8 +68,21 @@ def mentions(text: str, entry: str) -> bool:
     return False
 
 
+def first_product(text: str) -> str:
+    """The first product the answer shows: its first bullet line, else the first sentence naming a size."""
+    for line in (text or "").split("\n"):
+        if _BULLET.match(line):
+            return line
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", text or ""):
+        if re.search(r"\d{2}\s*(?:inch|\")", sentence):
+            return sentence
+    return ""
+
+
 def check_content(item: dict, text: str) -> list[str]:
     fails = [f"missing: {e}" for e in item.get("must_mention", []) if not mentions(text, e)]
+    first = first_product(text)
+    fails += [f"first product without: {e}" for e in item.get("first_product", []) if not mentions(first, e)]
     fails += [f"must not mention: {e}" for e in item.get("must_not_mention", []) if mentions(text, e)]
     fails += [f"wrong claim: {e}" for e in item.get("must_not_claim", []) if mentions(text, e)]
     return fails
@@ -81,6 +97,8 @@ class Persona:
     banned: list[str] = field(default_factory=list)
     english: list[str] = field(default_factory=list)
     ends_with_question: bool = True
+    promises: list[str] = field(default_factory=list)  # kinds from app.rag.answer_guard.PROMISES
+    guessed_address: bool = False  # "anh"/"chị" alone for a customer who has not said who they are
 
     def failures(self) -> list[str]:
         out = []
@@ -96,10 +114,15 @@ class Persona:
             out.append("banned: " + ", ".join(self.banned))
         if self.english:
             out.append("English: " + ", ".join(self.english))
+        if self.promises:
+            out.append("promise: " + ", ".join(self.promises))
+        if self.guessed_address:
+            out.append('"anh"/"chị" guessed')
         return out
 
 
-def persona(text: str, english: Iterable[str] = ()) -> Persona:
+def persona(text: str, english: Iterable[str] = (), promises: Iterable[str] = (), address: str = "") -> Persona:
+    """`address`: the form the bot should use ("anh/chị" when the customer has not identified themselves)."""
     text = text or ""
     lower = text.lower()
     return Persona(
@@ -110,6 +133,8 @@ def persona(text: str, english: Iterable[str] = ()) -> Persona:
         banned=[w for w, rx in _BANNED_RE if rx.search(lower)],
         english=list(english),
         ends_with_question=strip_emoji(text).rstrip().endswith("?"),
+        promises=list(promises),
+        guessed_address=address == DEFAULT_ADDRESS and fix_address(text, DEFAULT_ADDRESS) != text,
     )
 
 

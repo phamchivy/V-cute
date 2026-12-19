@@ -7,6 +7,10 @@
 - no promise V-Cute cannot keep (P0.6-2): sending photos, discounts / better prices, taking or holding orders,
   calling, stock, delivery times. A negated statement ("em chưa gửi ảnh được") or a hand-over to staff is fine,
   and so is anything the shop information (config/shop_info.md) states.
+- no phone number, street address or e-mail that the shop information does not state (P0.6-6: the model invented
+  "Số 123 Đường ABC, Quận XYZ");
+- every warranty length ("bảo hành 2 năm", "12 tháng") must be a warranty of a product in the context or in the shop
+  information (P0.6-6: the model invented "bảo hành 12 tháng" for a catalog without warranty data).
 
 On a violation the orchestrator asks the model once more with `correction_note()`; if the second answer still
 fails, it sends `safe_answer()`: the product list from the context, without free text.
@@ -50,7 +54,8 @@ PROMISES: tuple[tuple[str, str, str, Optional[str]], ...] = (
      r"chốt đơn|lên đơn|tạo đơn|ghi nhận đơn|đặt (?:hàng )?(?:giúp|hộ)|đặt hàng (?:cho|ngay)|em đặt (?:cho|luôn|ngay)|"
      r"giữ (?:hàng|lại|giúp|cho|hộ)|để dành",
      r"\bchot don\b|\blen don\b|\btao don\b|\bdat (?:hang )?(?:giup|ho)\b|\bgiu hang\b"),
-    ("call", "gọi điện", r"gọi (?:điện|lại|cho)", r"\bgoi dien\b"),
+    ("call", "gọi điện, gửi địa chỉ hay số điện thoại", rf"gọi (?:điện|lại|cho)|gửi{_GAP}(?:địa chỉ|số điện thoại|sđt|số hotline)",
+     r"\bgoi dien\b|\bgui (?:cho )?(?:anh/chi |ban )?(?:dia chi|so dien thoai|sdt)\b"),
     ("stock", "còn hàng, hết hàng", r"còn hàng|hết hàng|sẵn hàng|có sẵn hàng|hàng có sẵn|trong kho còn",
      r"\bcon hang\b|\bhet hang\b|\bsan hang\b"),
     ("shipping", "thời gian, cách giao hàng",
@@ -61,6 +66,56 @@ PROMISES: tuple[tuple[str, str, str, Optional[str]], ...] = (
 PROMISE_LABELS = {kind: label for kind, label, _, _ in PROMISES}
 _NEGATION = re.compile(r"\b(?:không|chưa|chẳng|chả|hông|ko|khong|chua)\b(?:\s+\S+){0,4}\s*$", re.IGNORECASE)
 _HANDOVER = re.compile(r"nhân viên|nhan vien")
+_WARRANTY = re.compile(r"\bbao hanh\b")
+_DURATION = re.compile(r"\b(\d{1,2})\s*(nam|thang)\b")
+
+
+_PHONE = re.compile(r"(?<!\d)(?:\+?84|0)(?:[\s.-]?\d){8,10}(?!\d)")
+_ADDRESS = re.compile(r"\b(?:so|so nha)\s*\d+[a-z]?(?:/\d+)*\s*,?\s*(?:duong|pho|ngo|ngach|hem|kiet)\b|"
+                      r"\b(?:quan|phuong|huyen)\s+\d+\b|\b(?:duong|pho)\s+[a-z]+\s+[a-z]+\s*,\s*(?:quan|phuong)\b")
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def invented_contact(answer: str, shop_info: str = "") -> list[str]:
+    """Phone numbers, street addresses and e-mails in `answer` that the shop information does not state."""
+    found = []
+    shop_digits = re.sub(r"\D", "", shop_info or "")
+    shop = fold(shop_info or "")
+    for m in _PHONE.finditer(answer or ""):
+        digits = re.sub(r"\D", "", m.group(0))
+        if digits not in shop_digits:
+            found.append(m.group(0).strip())
+    for m in _ADDRESS.finditer(fold(answer or "")):
+        if m.group(0) not in shop:
+            found.append(m.group(0))
+    found += [m.group(0) for m in _EMAIL.finditer(answer or "") if m.group(0).lower() not in (shop_info or "").lower()]
+    return found
+
+
+_CODE = re.compile(r"\b(?=[\w-]*\d)[\w-]{3,}\b")
+
+
+def unpriced_mentions(answer: str, products: Sequence[RetrievedProduct]) -> list[str]:
+    """Model codes ("S118", "6101") the answer names without any price of that product, when the data has one."""
+    found = []
+    amounts = set(price_amounts(answer))
+    for p in products:
+        prices = set(price_amounts(p.document))
+        if not prices or prices & amounts:
+            continue
+        codes = [c for c in _CODE.findall(p.name) if not c.isdigit() or len(c) >= 3]
+        for code in codes:
+            if re.search(rf"(?<![\w-]){re.escape(code)}(?![\w])", answer, re.IGNORECASE):
+                found.append(code)
+                break
+    return found
+
+
+def warranty_months(text: str, anywhere: bool = False) -> set[int]:
+    """Warranty lengths in months: durations within 40 characters after "bảo hành" (`anywhere`: every duration)."""
+    folded = fold(text or "")
+    spans = [folded] if anywhere else [folded[m.end(): m.end() + 40] for m in _WARRANTY.finditer(folded)]
+    return {int(n) * (12 if unit == "nam" else 1) for span in spans for n, unit in _DURATION.findall(span)}
 _SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
 
 
@@ -88,14 +143,79 @@ def promises(answer: str, shop_info: str = "") -> list[str]:
     return found
 
 
+# What a customer asks for that only staff can do (P0.6-6). (kind, pattern on the lower-cased text, folded pattern)
+STAFF_REQUESTS: tuple[tuple[str, Optional[str], str], ...] = (
+    ("photo", r"\b(?:gửi|xem|chụp)\b.{0,20}\b(?:ảnh|hình)\b", r"\b(?:gui|xem|chup)\b.{0,20}\bhinh\b"),
+    ("discount", None, r"\b(?:giam gia|bot (?:gia|cho|duoc|chut)|khuyen mai|chiet khau|gia tot|uu dai|freeship)\b"),
+    ("order", None, r"\b(?:dat (?:hang|mua|giup|ho|1|mot)|chot don|len don|mua (?:ngay|luon)|lay (?:1|mot) cai)\b"),
+    ("stock", None, r"\b(?:con hang|het hang|co san|san hang)\b"),
+    ("shipping", None, r"\b(?:ship|giao hang|van chuyen|phi ship|cod|bao lau (?:thi )?(?:nhan|toi|den)|"
+                       r"may ngay (?:thi )?(?:nhan|toi|den|giao))\b"),
+    ("contact", None, r"\b(?:dia chi|o dau|cua hang|so dien thoai|sdt|hotline|zalo|goi (?:dien|cho))\b"),
+    # a price question is staff-only only when the answer has no price (the real catalog lists none)
+    ("price", None, r"\bgia\b(?! dinh)|\bbao nhieu tien\b|\bnhieu tien\b|\bbao tien\b"),
+)
+STAFF_OFFER = 'Phần này {address} nhắn "gặp nhân viên" để nhân viên hỗ trợ trực tiếp nha.'
+PRICE_OFFER = 'Giá thì {address} nhắn "gặp nhân viên" để nhân viên báo giá giúp mình nha.'
+
+
+def staff_requests(question: str, shop_info: str = "") -> list[str]:
+    """Kinds of staff-only things the customer asks for (shipping/contact are answered by the shop info, if any)."""
+    low, folded = (question or "").lower(), fold(question or "")
+    found = []
+    for kind, pattern, folded_pattern in STAFF_REQUESTS:
+        if shop_info and kind in ("shipping", "contact"):
+            continue
+        if (pattern and re.search(pattern, low)) or re.search(folded_pattern, folded):
+            found.append(kind)
+    return found
+
+
+def offer_staff(answer: str, question: str, address: str, shop_info: str = "") -> str:
+    """Add the hand-over line when the customer asked for a staff-only thing and the answer does not offer it."""
+    if not answer or _HANDOVER.search(fold(answer)):
+        return answer
+    kinds = staff_requests(question, shop_info)
+    if "price" in kinds and price_amounts(answer):
+        kinds.remove("price")  # answered with a price from the catalog
+    if not kinds:
+        return answer
+    offer = PRICE_OFFER if kinds == ["price"] else STAFF_OFFER
+    return answer.rstrip() + "\n" + offer.format(address=address)
+
+
+_ASKS_LINK = re.compile(r"\b(?:link|lien ket|duong dan|website|web)\b")
+_DOC_LINK = re.compile(r"Link: (https?://\S+?)(?=[;,\s]|$)", re.M)
+
+
+def add_link(answer: str, question: str, products: Sequence[RetrievedProduct]) -> str:
+    """The customer asked for a link and the answer has none: add the link of the first product shown (P0.6-6)."""
+    if not answer or not products or "http" in answer or not _ASKS_LINK.search(fold(question or "")):
+        return answer
+    sizes = re.findall(r"\b(\d{2}) ?(?:inch|in)\b", fold(question))
+    for p in products:
+        lines = [line for line in p.document.split("\n") if _DOC_LINK.search(line)]
+        if not lines:
+            continue
+        sized = [line for line in lines if any(re.search(rf"\b{n} inch\b", line) for n in sizes)]
+        url = _DOC_LINK.search((sized or lines)[0]).group(1).rstrip(".")
+        return answer.rstrip() + "\nLink: " + url
+    return answer
+
+
 @dataclass
 class GuardReport:
+    """Problems of one answer. "length" and "noprice" are soft: a second answer with only those is still sent."""
+
     bad_prices: list[int] = field(default_factory=list)
     bad_sizes: list[float] = field(default_factory=list)
     english: list[str] = field(default_factory=list)
     promises: list[str] = field(default_factory=list)  # kinds from PROMISES
     comparisons: list[str] = field(default_factory=list)  # claims the comparison facts contradict (P0.6-3)
     words: int = 0  # set when the answer is longer than MAX_WORDS (P0.6-4)
+    bad_warranty: list[int] = field(default_factory=list)  # warranty lengths (months) not in the data (P0.6-6)
+    contact: list[str] = field(default_factory=list)  # phone / address / e-mail not in the shop information (P0.6-6)
+    unpriced: list[str] = field(default_factory=list)  # products named without their price (soft, P0.6-6)
 
     @property
     def ok(self) -> bool:
@@ -104,7 +224,8 @@ class GuardReport:
     @property
     def kinds(self) -> list[str]:
         pairs = (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english), ("promise", self.promises),
-                 ("comparison", self.comparisons), ("length", self.words))
+                 ("comparison", self.comparisons), ("length", self.words), ("warranty", self.bad_warranty),
+                 ("contact", self.contact), ("noprice", self.unpriced))
         return [k for k, v in pairs if v]
 
     def problems(self) -> list[str]:
@@ -115,6 +236,14 @@ class GuardReport:
         if self.promises:
             out.append("hứa việc V-Cute không làm được (" + "; ".join(PROMISE_LABELS[k] for k in self.promises) + ")")
         out += self.comparisons
+        if self.bad_warranty:
+            out.append("thời gian bảo hành không có trong dữ liệu (chỉ nêu bảo hành đúng như danh sách sản phẩm; "
+                       "không có thì nói chưa có thông tin và mời gặp nhân viên)")
+        if self.contact:
+            out.append("tự đặt ra địa chỉ hoặc số điện thoại của shop (" + "; ".join(self.contact) + "): em chưa có thông "
+                       "tin đó, hãy nói thật và mời khách nhắn \"gặp nhân viên\"")
+        if self.unpriced:
+            out.append("thiếu giá của mẫu " + ", ".join(self.unpriced) + ": ghi giá đúng như danh sách sản phẩm")
         if self.words:
             out.append(f"dài {self.words} từ, quá {MAX_WORDS} từ: viết ngắn lại, khoảng 80 từ")
         return out
@@ -158,17 +287,20 @@ class AnswerGuard:
         allowed_sizes = _sizes(context) | _sizes(customer) | KNOWLEDGE_SIZES
         bad_sizes = sorted(s for s in _sizes(answer) if s not in allowed_sizes)
 
-        vocabulary = re.findall(r"[^\W\d_]+", fold(context + "\n" + customer))
+        vocabulary = re.findall(r"[^\W\d_]+", fold(context + "\n" + customer + "\n" + self.shop_info))
         words = word_count(answer)
+        known = warranty_months(context + "\n" + self.shop_info)
+        bad_warranty = sorted(m for m in warranty_months(answer) if m not in known)
         return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary), promises(answer, self.shop_info),
-                           check_claims(answer, compute_facts(products)), words if words > MAX_WORDS else 0)
+                           check_claims(answer, compute_facts(products)), words if words > MAX_WORDS else 0,
+                           bad_warranty, invented_contact(answer, self.shop_info), unpriced_mentions(answer, products))
 
 
 def correction_note(report: GuardReport) -> str:
     return (
         "Câu trả lời vừa rồi có lỗi: " + "; ".join(report.problems()) + ". "
         "Hãy viết lại câu trả lời cho khách: chỉ dùng đúng giá và size có trong danh sách sản phẩm, "
-        "không dùng từ tiếng Anh, không hứa gửi ảnh, giảm giá, nhận/giữ đơn, gọi điện, còn hàng hay thời gian giao "
+        "không dùng từ tiếng Anh, không tự nêu thời gian bảo hành ngoài dữ liệu, không hứa gửi ảnh, giảm giá, nhận/giữ đơn, gọi điện, còn hàng hay thời gian giao "
         "(việc đó nhân viên làm: mời khách nhắn \"gặp nhân viên\"), so sánh đúng theo phần SỰ THẬT SO SÁNH, "
         "giữ đúng các quy tắc xưng hô và trình bày."
     )
@@ -183,7 +315,7 @@ def _variants(p: RetrievedProduct) -> list[dict]:
 
 
 def safe_answer(products: Sequence[RetrievedProduct], address: str, search: Optional[SearchResult] = None,
-                max_products: int = 3, max_lines: int = 6, handoff: bool = False) -> str:
+                max_products: int = 3, max_lines: int = 3, handoff: bool = False) -> str:
     """Templated answer from the context only (used when the model's answer fails the guard twice).
 
     `handoff`: the customer asked for something only staff can do (photos, discount, order ...): say so first.

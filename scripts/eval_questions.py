@@ -1,7 +1,11 @@
 """Run tests/eval/questions.yaml through the real retriever + LLM (no Messenger) and print the answers.
 
     python -m scripts.eval_questions [--file tests/eval/questions.yaml] [--only q01,q26] [--out answers.md]
-    python -m scripts.eval_questions --score [--out docs/reports/P0.5-eval.md] [--min-pass 0.9]
+    python -m scripts.eval_questions --score [--catalog fixture|real] [--out ...] [--min-pass 0.9]
+
+--catalog picks the question file and the index: fixture = tests/eval/questions.yaml on CHROMA_PATH_FIXTURE
+(default data/chroma_fixture, built from tests/fixtures/sample_products.json); real = tests/eval/questions_real.yaml
+on CHROMA_PATH (the real catalog). Without --catalog: --file on CHROMA_PATH, as before.
 
 --score adds the machine checks of scripts/eval_scoring.py: PASS/FAIL per question, persona checks on every answer,
 latency p50/p95 per stage, tokens. Items whose answer was the fallback (LLM error) are asked once more at the end
@@ -10,6 +14,7 @@ latency p50/p95 per stage, tokens. Items whose answer was the fallback (LLM erro
 from __future__ import annotations
 
 import argparse
+import os
 import statistics
 import sys
 import tempfile
@@ -25,10 +30,15 @@ import yaml
 from app.config import get_settings
 from app.logging_setup import setup_logging
 from app.rag.answer_guard import AnswerGuard
+from app.rag.persona import address_form
 from app.services import build_services
 from scripts import eval_scoring as sc
 
-DEFAULT_SCORE_OUT = "docs/reports/P0.5-eval.md"
+DEFAULT_SCORE_OUT = "docs/reports/P0.6-eval-{catalog}.md"
+CATALOGS = {
+    "fixture": ("tests/eval/questions.yaml", "CHROMA_PATH_FIXTURE", "data/chroma_fixture"),
+    "real": ("tests/eval/questions_real.yaml", "CHROMA_PATH", "data/chroma"),
+}
 
 
 @dataclass
@@ -189,13 +199,20 @@ def score_report(title: str, results: list[Result], warmup: float) -> list[str]:
 
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--file", default="tests/eval/questions.yaml")
+    p.add_argument("--file", default="")
+    p.add_argument("--catalog", choices=sorted(CATALOGS), help="question set + index (see above)")
     p.add_argument("--only", default="", help="comma-separated ids")
     p.add_argument("--out", help=f"also write the transcript (Markdown) to this file (--score: {DEFAULT_SCORE_OUT})")
     p.add_argument("--score", action="store_true", help="machine checks + PASS/FAIL report")
     p.add_argument("--min-pass", type=float, default=0.9, help="--score: exit 1 below this PASS rate")
     p.add_argument("--no-retry", action="store_true", help="--score: do not re-ask items that hit an LLM error")
     args = p.parse_args(argv)
+    chroma_path = None
+    if args.catalog:
+        default_file, env, default_path = CATALOGS[args.catalog]
+        args.file = args.file or default_file
+        chroma_path = Path(os.environ.get(env, default_path))
+    args.file = args.file or "tests/eval/questions.yaml"
 
     items = yaml.safe_load(Path(args.file).read_text(encoding="utf-8"))
     if args.only:
@@ -213,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     results: list[Result] = []
     with tempfile.TemporaryDirectory() as tmp:
         settings.state_db_path = Path(tmp) / "eval.db"  # never touch the real conversation state
+        if chroma_path is not None:
+            settings.chroma_path = chroma_path
         services = build_services(settings)
         t0 = time.monotonic()
         services.warmup()
@@ -220,7 +239,8 @@ def main(argv: list[str] | None = None) -> int:
         if not services.retriever.is_ready():
             print("retriever not ready (run `python -m pipelines.ingest` first)", file=sys.stderr)
             return 2
-        title = f"Eval answers ({services.llm.name}: {services.llm.model}, top_k={services.orchestrator.top_k})"
+        catalog = f", catalog {args.catalog}" if args.catalog else ""
+        title = f"Eval answers ({services.llm.name}: {services.llm.model}, top_k={services.orchestrator.top_k}{catalog})"
         orch, store = services.orchestrator, services.store
 
         def ask(item: dict, customer: str) -> list[Turn]:
@@ -234,7 +254,9 @@ def main(argv: list[str] | None = None) -> int:
                 asked.append(q)
                 if args.score:
                     products = answer.search.products if answer.search else []
-                    turn.persona = sc.persona(answer.text, guard.check(answer.text, products, asked).english)
+                    report = guard.check(answer.text, products, asked)
+                    address = address_form(asked, store.get_address(customer))
+                    turn.persona = sc.persona(answer.text, report.english, report.promises, address)
                 turns.append(turn)
             return turns
 
@@ -255,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.score:
         lines = score_report(title, results, warmup)
-        out = args.out or DEFAULT_SCORE_OUT
+        out = args.out or DEFAULT_SCORE_OUT.format(catalog=args.catalog or "custom")
     else:
         lines = [f"# {title}", f"_warm-up {warmup:.1f}s_", ""]
         for r in results:

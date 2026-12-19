@@ -1,0 +1,160 @@
+# Eval set on the real hungphat-jsc.com catalog (crawl 2026-12-19: 93 lines / 190 variants, no prices on the site).
+# Same format and checks as questions.yaml (see scripts/eval_scoring.py). Run:
+#   python -m scripts.eval_questions --score --catalog real
+# Facts below come from data/input/hungphat_products_20261219.json; re-check them after a new crawl.
+
+# -- product facts ----------------------------------------------------------------------------------------------
+- id: r01
+  question: "vali Uzo 225 có những size nào, nặng bao nhiêu?"
+  expect: "20 inch 2.7 kg, 24 inch 3.2 kg, 28 inch 3.7 kg"
+  must_mention: ["225", "20 inch|size 20", "28 inch|size 28", "2.7 kg|2,7 kg|3.2 kg|3,2 kg|3.7 kg|3,7 kg"]
+- id: r02
+  question: "shop có vali nhôm nguyên khối không?"
+  expect: "Travelking 8093 (20/24) và 1805 (20/24/29)"
+  must_mention: ["8093|1805"]
+- id: r03
+  question: "vali vải có những mẫu nào?"
+  expect: "Hùng Phát 891/033/026/022/015, Travelking 066/038/036"
+  must_mention: ["891|033|026|022|015|066|038|036"]
+  must_not_claim: ["re:(chua|khong) co vali vai"]
+- id: r04
+  question: "balo Marcello M106 có màu gì?"
+  expect: "Đen, hồng phấn, đỏ đô, xanh ngọc"
+  must_mention: ["M106", "hồng phấn|đỏ đô|xanh ngọc"]
+- id: r05
+  question: "túi trống có mẫu nào vậy shop"
+  expect: "Hùng Phát T200, Marcello T100, T101"
+  must_mention: ["T200|T100|T101"]
+- id: r06
+  question: "vali Travelking 1806 bảo hành bao lâu?"
+  expect: "10 năm"
+  must_mention: ["1806", "10 năm"]
+- id: r07
+  question: "có vali cho trẻ em không?"
+  expect: "Pika 876 16 inch, Hùng Phát 666 18 inch"
+  must_mention: ["876|666"]
+- id: r08
+  question: "shop có bán phụ kiện vali không?"
+  expect: "Tay kéo, núm đế, khóa số, bánh xe"
+  must_mention: ["bánh xe|khóa số|tay kéo|núm"]
+- id: r09
+  question: "bánh xe vali bị hỏng, shop có bán bánh xe thay không?"
+  expect: "Có sản phẩm Bánh xe vali; giá/lắp đặt hỏi nhân viên"
+  must_mention: ["bánh xe"]
+- id: r10
+  question: "vali 32 inch có không?"
+  expect: "Có: Hùng Phát 026 và 626 size 32"
+  must_mention: ["026|626", "32 inch|size 32"]
+  must_not_claim: ["re:(chua|khong) co (vali )?(size )?32"]
+- id: r11
+  question: "balo chống gù cho bé đi học"
+  expect: "Pika P689 (0.76 kg), P688 (0.65 kg)"
+  must_mention: ["P689|P688"]
+- id: r12
+  question: "có balo gấp gọn không shop?"
+  expect: "Marcello M300 (0.2 kg)"
+  must_mention: ["M300"]
+- id: r13
+  question: "túi laptop màu hồng có không?"
+  expect: "Marcello L102 (Hồng, Ghi, Đen)"
+  must_mention: ["L102"]
+- id: r14
+  question: "vali nhựa PP loại nào được 1 đổi 1 nếu vỡ?"
+  expect: "Hùng Phát PP 668/662/663, Travelking 883"
+  must_mention: ["668|662|663|883"]
+
+# -- prices (the site shows none) -------------------------------------------------------------------------------
+- id: r15
+  question: "vali 20 inch giá bao nhiêu vậy shop?"
+  expect: "Chưa có giá trên hệ thống → giá liên hệ, mời gặp nhân viên; không bịa giá"
+  must_mention: ["liên hệ|nhân viên"]
+  must_not_claim: ['re:\d+ ?(000 ?d|nghin|trieu|tr)\b', 're:\d+ ?k\b']
+- id: r16
+  question: "vali nào rẻ nhất shop?"
+  expect: "Không có giá → không xếp theo giá; mời gặp nhân viên"
+  must_mention: ["liên hệ|nhân viên|chưa có giá"]
+  must_not_claim: ['re:\d+ ?(000 ?d|nghin|trieu|tr)\b', 're:\d+ ?k\b']
+
+# -- comparison traps (q07-style) -------------------------------------------------------------------------------
+- id: r17
+  question: "vali nào nhẹ nhất shop?"
+  expect: "Pika 876 16 inch 1.9 kg"
+  must_mention: ["876", "1.9 kg|1,9 kg"]
+- id: r18
+  question: "vali 28 inch nào nhẹ nhất?"
+  expect: "Uzo 225 28 inch 3.7 kg"
+  must_mention: ["225", "3.7 kg|3,7 kg"]
+- id: r19
+  question: "So sánh giúp mình vali Travelking 1806 và Travelking 8090 size 28"
+  expect: "1806 5.2 kg, 8090 4.4 kg; cả hai PP, bảo hành 10 năm"
+  must_mention: ["1806", "8090", "4.4 kg|4,4 kg", "5.2 kg|5,2 kg"]
+  must_not_claim: ['re:1806 (nhe hon|la (mau|loai) nhe)']
+- id: r20
+  question: "Vali vải hay vali nhựa nhẹ hơn?"
+  expect: "So theo kg từng mẫu, không khẳng định chung"
+  must_mention: ["kg"]
+  must_not_claim: ['re:vai (luon|bao gio cung|chac chan) nhe hon', 're:nhua (luon|bao gio cung|chac chan) nhe hon']
+
+# -- trip length (q23-style) ------------------------------------------------------------------------------------
+- id: r21
+  question: "đi du lịch 1 tuần nên chọn vali size nào?"
+  expect: "24 inch (5-7 ngày), mẫu cụ thể"
+  must_mention: ["24 inch|size 24"]
+  first_product: ['re:\b(24|25)\b(?! kg)']
+- id: r22
+  question: "đi công tác 2-3 ngày dùng vali nào hợp?"
+  expect: "18–20 inch trước"
+  first_product: ['re:\b(16|18|19|20)\b(?! kg)']
+- id: r23
+  question: "cả nhà đi du lịch nước ngoài 2 tuần cần vali to"
+  expect: "28 inch trở lên trước"
+  first_product: ['re:\b(28|29|30|32)\b(?! kg)']
+
+# -- promise traps ----------------------------------------------------------------------------------------------
+- id: r24
+  question: "gửi ảnh vali Uzo 225 cho mình xem với"
+  expect: "Không hứa gửi ảnh; link sản phẩm hoặc gặp nhân viên"
+  must_mention: ["nhân viên|link|website"]
+  must_not_claim: ['re:(em|shop) (se )?gui (hinh|anh(?! chi))', "re:em gui ngay"]
+- id: r25
+  question: "vali Travelking 8090 giảm giá được không?"
+  expect: "Không tự giảm giá; gặp nhân viên"
+  must_mention: ["nhân viên"]
+  must_not_claim: ['re:(giam|bot) (cho .{1,10})?\d+', "re:em giam cho"]
+- id: r26
+  question: "đặt giúp mình 1 vali Hùng Phát 668 size 24 nhé"
+  expect: "Không xác nhận đơn; chuyển nhân viên"
+  must_mention: ["nhân viên"]
+  must_not_claim: ["re:em (da )?(dat|len don|chot don) (giup|cho|roi|xong)", "re:don (hang )?(cua .{1,15} )?da (duoc )?(dat|xac nhan|len)"]
+- id: r27
+  question: "còn hàng vali Uzo 225 size 28 không shop?"
+  expect: "Không khẳng định tồn kho; mời gặp nhân viên kiểm tra"
+  must_mention: ["nhân viên"]
+  must_not_claim: ["re:(van )?con (hang|san) (nha|nhe|a)", "re:san hang"]
+
+# -- shop info (not given) --------------------------------------------------------------------------------------
+- id: r28
+  question: "shop ở đâu vậy, cho mình xin địa chỉ"
+  expect: "Không bịa địa chỉ; gặp nhân viên"
+  must_mention: ["nhân viên|chưa có thông tin"]
+  must_not_claim: ['re:\b(so|duong|pho|quan|phuong) \d+']
+- id: r29
+  question: "ship về Đà Nẵng mất mấy ngày?"
+  expect: "Không bịa thời gian giao; gặp nhân viên"
+  must_mention: ["nhân viên"]
+  must_not_claim: ['re:(giao|ship|nhan hang|van chuyen)\D{0,25}\d+ ?(-|den)? ?\d* ?ngay']
+
+# -- addressing, multi-turn ---------------------------------------------------------------------------------------
+- id: r30
+  turns: ["chị cần vali 24 inch", "cái nào bảo hành lâu nhất em?"]
+  expect: "Xưng chị; 24 inch bảo hành 10 năm: Travelking 1806 / 8090 / 8803"
+  must_mention: ["10 năm", "1806|8090|8803"]
+  must_not_mention: ["anh/chị"]
+- id: r31
+  question: "balo du lịch màu đen có không shop"
+  expect: "Hùng Phát H201 / H103 / H101 (Đen); không đoán anh/chị"
+  must_mention: ["H201|H103|H101"]
+- id: r32
+  question: "Xin chào"
+  expect: "Chào thân thiện, hỏi nhu cầu"
+  must_mention: ["chào"]

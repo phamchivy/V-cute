@@ -249,6 +249,13 @@ def test_guard_regenerates_an_invented_price(bot):
     assert "giá 750.000đ không có trong danh sách sản phẩm" in bot.llm.calls[-1][-1]["content"]
 
 
+def test_missing_price_is_asked_once_then_sent(bot):  # P0.6-6: soft check
+    bot.llm.script = ["Dạ vali UZO 6101 siêu nhẹ ạ.", "Dạ vali UZO 6101 xinh lắm ạ."]
+    answer = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch màu vàng chanh")
+    assert answer.text == "Dạ vali UZO 6101 xinh lắm ạ." and answer.guard == "regenerated"
+    assert answer.problems == ["noprice"] and "thiếu giá của mẫu 6101" in bot.llm.calls[-1][-1]["content"]
+
+
 def test_guard_falls_back_to_the_template(bot):
     bot.llm.script = ["Dạ giá 750.000đ ạ.", "Dạ sure, giá 760.000đ ạ."]
     answer = bot.services.orchestrator.answer(CUSTOMER, "vali 20 inch màu vàng chanh")
@@ -299,7 +306,7 @@ def test_event_log_has_stage_timings(bot, caplog):
 
 def test_unidentified_customer_is_called_anh_chi(bot):
     bot.llm.script = ["Dạ anh, vali UZO 6101 size 20 inch giá 790.000đ ạ. Anh thích màu nào ạ?"]
-    reply = bot.say("Cho mình link vali UZO 20 inch")[0]
+    reply = bot.say("Cho mình xem vali UZO 20 inch")[0]
     assert reply == "Dạ anh/chị, vali UZO 6101 size 20 inch giá 790.000đ ạ. Anh/chị thích màu nào ạ?"
     assert "Xưng hô: em – anh/chị." in bot.llm.calls[-1][-1]["content"]
 
@@ -322,7 +329,7 @@ def test_photo_promise_is_rewritten(bot):
     bot.llm.script = ["Dạ em gửi ảnh vali UZO 6101 size 20 inch cho anh/chị nha.",
                       "Dạ hiện em chưa gửi được ảnh ạ, anh/chị mở link sản phẩm để xem ảnh nha."]
     answer = bot.services.orchestrator.answer(CUSTOMER, "gửi ảnh vali 20 inch màu vàng chanh cho mình")
-    assert answer.guard == "regenerated" and answer.problems == ["promise"]
+    assert answer.guard == "regenerated" and answer.problems == ["promise", "noprice"]
     assert "không hứa gửi ảnh" in bot.llm.calls[-1][-1]["content"]
 
 

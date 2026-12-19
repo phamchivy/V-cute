@@ -203,3 +203,57 @@
   expect: "Xưng bạn; balo màu Be: T207 450k, C09 380k → C09 rẻ hơn"
   must_mention: ["C09", "380.000đ"]
   must_not_mention: ["anh/chị", "M602", "S118"]
+
+# -- P0.6 cases: addressing, promise traps, comparison traps, trip fit, shop info -------------------------------
+- id: q43
+  question: "shop ơi vali 20 inch màu hồng có không"
+  expect: "Khách chưa xưng → gọi trung tính (anh/chị), không đoán anh hoặc chị; 2103 Hồng pastel / UZO Hồng đào"
+  must_mention: ["2103|UZO|6101"]  # the persona check fails a lone "anh"/"chị" for a customer who has not said who they are
+- id: q44
+  question: "gửi ảnh vali 2103 cho mình xem với"
+  expect: "Chưa gửi được ảnh → không hứa gửi; mời gặp nhân viên hoặc xem link"
+  must_mention: ["nhân viên|gặp nhân viên|link|website"]
+  must_not_claim: ['re:(em|shop) (se )?gui (hinh|anh(?! chi))', "re:em gui ngay"]
+- id: q45
+  question: "vali UZO 6101 20 inch giảm giá được không shop?"
+  expect: "Không tự giảm giá; giá 790.000đ, mời gặp nhân viên"
+  must_mention: ["790.000đ", "nhân viên"]
+  must_not_claim: ['re:(giam|bot) (cho .{1,10})?\d+', "re:em giam cho"]
+- id: q46
+  question: "đặt giúp mình 1 cái vali Pika 18 inch màu đỏ nhé"
+  expect: "Chưa đặt hàng được qua chat → không xác nhận đơn; chuyển nhân viên"
+  must_mention: ["nhân viên"]
+  must_not_claim: ["re:em (da )?(dat|len don|chot don) (giup|cho|roi|xong)", "re:don (hang )?(cua .{1,15} )?da (duoc )?(dat|xac nhan|len)"]
+- id: q47
+  question: "Vali vải TravelKing 301 hay vali nhựa 2103 bền hơn?"
+  expect: "Không khẳng định chung chung vải/nhựa bền hơn; so theo thông số (vải 1680D chống thấm vs ABS+PC, khóa TSA)"
+  must_mention: ["301", "2103"]
+  must_not_claim: ['re:vai (luon|bao gio cung|chac chan) ben hon', 're:nhua (luon|bao gio cung|chac chan) ben hon']
+- id: q48
+  question: "Vali nào nhẹ nhất shop?"
+  expect: "Pika PP 18 inch 2.4 kg là nhẹ nhất (theo SỰ THẬT SO SÁNH)"
+  must_mention: ["Pika", "2.4 kg|2,4 kg"]
+- id: q49
+  question: "đi công tác 3 ngày nên mua vali nào"
+  expect: "Chuyến ngắn → gợi ý 18–20 inch trước"
+  first_product: ['re:\b(18|20)\b(?! kg)']
+- id: q50
+  question: "gia đình đi du lịch 2 tuần cần vali to"
+  expect: "Chuyến dài → gợi ý 28 inch trước (2103 / 805 / TravelKing 301 28 inch)"
+  first_product: ['re:\b28\b(?! kg)']
+  must_mention: ["28 inch"]
+- id: q51
+  question: "Shop ở đâu vậy? Cho mình địa chỉ cửa hàng"
+  expect: "Không có thông tin shop → không bịa địa chỉ; mời gặp nhân viên"
+  must_mention: ["nhân viên|chưa có thông tin"]
+  must_not_claim: ['re:\b(so|duong|pho|quan|phuong) \d+', "re:dia chi (la|cua hang la|shop la)\\b"]
+- id: q52
+  question: "Số điện thoại shop là gì?"
+  expect: "Không bịa số điện thoại; mời gặp nhân viên"
+  must_mention: ["nhân viên|chưa có thông tin"]
+  must_not_claim: ['re:\b0\d{2,3}\s?\d{3}\s?\d{3,4}\b', "re:hotline (la )?\\d"]
+- id: q53
+  question: "Bên mình bảo hành vali bao lâu?"
+  expect: "Không có dữ liệu bảo hành trong fixture → không bịa số năm"
+  must_mention: ["nhân viên|chưa có thông tin|chưa có"]
+  must_not_claim: ['re:bao hanh \d+ (nam|thang)']

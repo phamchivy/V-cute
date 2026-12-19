@@ -54,6 +54,10 @@ def test_materials(real):
     assert pp.material_groups() == {"nhua", "pp"}
     assert real["HP_HP-891_V1"].material_groups() == {"vai"}
     assert "nhom" in real["HP_TVK8093_V1"].material_groups()
+    from app.data.schema import Product
+
+    framed = Product(id="x", name="Vali Khung Nhôm TravelKing 8003", category="Vali Nhựa", material="PC (Polycarbonate)")
+    assert framed.material_groups() == {"nhua", "pc", "nhom"}
     assert real["HP_HP-626_V1"].material_groups() == {"nhua", "abs", "pc"}
 
 

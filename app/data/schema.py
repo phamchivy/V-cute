@@ -63,7 +63,10 @@ class Product(BaseModel):
         return attr.category_group(self.category, self.name)
 
     def material_groups(self) -> set[str]:
-        return attr.material_groups(self.category, self.material)
+        groups = attr.material_groups(self.category, self.material)
+        if re.search(r"\b(?:khung nhom|nhom nguyen khoi)\b", attr.fold(self.name)):
+            groups.add("nhom")  # "Vali Khung Nhôm TravelKing 8003": category "Vali Nhựa", material PC
+        return groups
 
     def to_document(self) -> str:
         """Vietnamese text used as retrieval document and as LLM context."""

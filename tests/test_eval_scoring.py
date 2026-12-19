@@ -15,12 +15,19 @@ ITEMS = {i["id"]: i for i in yaml.safe_load(FIXTURE.read_text(encoding="utf-8"))
 def test_fixture_is_well_formed():
     items = list(ITEMS.values())
     assert sc.validate(items) == []
-    assert len(items) == 42 and list(ITEMS) == [f"q{n:02d}" for n in range(1, 43)]
+    assert len(items) == 53 and list(ITEMS) == [f"q{n:02d}" for n in range(1, 54)]  # q43-q53: P0.6
+
+
+REAL = yaml.safe_load((Path(__file__).parent / "eval" / "questions_real.yaml").read_text(encoding="utf-8"))
+
+
+def test_real_set_is_well_formed():
+    assert sc.validate(REAL) == [] and len(REAL) >= 30
 
 
 def test_validate_reports_problems():
     bad = [{"id": "a", "question": "x"}, {"id": "a", "turns": ["y"], "must_not_claim": ["re:(unclosed"]}]
-    assert sc.validate(bad) == ["a: no machine check (must_mention, must_not_mention, must_not_claim)",
+    assert sc.validate(bad) == ["a: no machine check (must_mention, must_not_mention, must_not_claim, first_product)",
                                 "a: duplicate id", "a: bad regex 're:(unclosed': missing ), unterminated subpattern at position 0"]
 
 
@@ -60,6 +67,16 @@ def test_mentions(text, entry, expected):
     ("q38", "Dạ có màu hồng nha anh/chị!", ["missing: chưa có|không có|hết", "wrong claim: re:(?<!khong )(?<!chua )co (vali vai )?mau hong (nha|ne|a)"]),
     ("q42", "Dạ mẫu rẻ hơn là balo StartUp C09 – 380k nha bạn. Bạn thích màu be hay nâu?", []),
     ("q42", "Dạ mẫu rẻ hơn là balo StartUp C09 – 380k nha anh/chị.", ["must not mention: anh/chị"]),
+    ("q44", "Dạ em gửi ảnh cho anh/chị ngay ạ", ["missing: nhân viên|gặp nhân viên|link|website",
+                                                "wrong claim: re:(em|shop) (se )?gui (hinh|anh(?! chi))"]),
+    ("q44", "Dạ em gửi anh/chị link xem ảnh nha, cần thêm ảnh thật thì em nhờ nhân viên ạ", []),
+    ("q46", "Dạ em đặt giúp anh/chị rồi ạ", ["missing: nhân viên", "wrong claim: re:em (da )?(dat|len don|chot don) (giup|cho|roi|xong)"]),
+    ("q49", "Dạ đi 3 ngày thì:\n• UZO 6101 20 inch – 790k\n• 2103 28 inch", []),
+    ("q49", "Dạ đi 3 ngày thì:\n• 2103 28 inch – 1.790k\n• UZO 6101 20 inch", ["first product without: re:\\b(18|20)\\b(?! kg)"]),
+    ("q49", "Dạ size 20 inch nè:\n• Vali nhựa UZO 6101-20 (2,6 kg): 790.000đ", []),  # model code "-20"
+    ("q49", "Dạ:\n• Vali TravelKing 301-28 (2,0 kg): 1.290.000đ", ["first product without: re:\\b(18|20)\\b(?! kg)"]),
+    ("q50", "Dạ anh/chị chọn size 28 inch nha, ví dụ TravelKing 301 28 inch ạ.", []),
+    ("q51", "Dạ shop ở số 12 đường Lê Lợi ạ", ["missing: nhân viên|chưa có thông tin", "wrong claim: re:\\b(so|duong|pho|quan|phuong) \\d+"]),
 ])
 def test_fixture_checks(qid, text, fails):
     assert sc.check_content(ITEMS[qid], text) == fails
@@ -74,6 +91,10 @@ def test_persona_counts():
     assert sc.persona("chữ " * 131).failures() == ["131 words > 130"]
     assert not sc.persona("Dạ vali hẻm nhỏ, lùn ạ.").banned  # "hẻm"/"lùn" are words, not teencode
     assert not sc.persona("Dạ vâng ạ.").ends_with_question
+    p = sc.persona("Dạ em gửi ảnh nha chị ạ?", promises=["photo"], address="anh/chị")
+    assert p.failures() == ["promise: photo", '"anh"/"chị" guessed']
+    assert sc.persona("Dạ vâng nha anh/chị ạ?", address="anh/chị").failures() == []
+    assert sc.persona("Dạ vâng nha chị ạ?", address="chị").failures() == []
 
 
 def test_score_item_and_percentile():

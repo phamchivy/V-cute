@@ -14,7 +14,7 @@ from app.core.commands import Command, parse_admin_command, parse_command
 from app.core.state_store import StateStore
 from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
-from app.rag.answer_guard import AnswerGuard, correction_note, safe_answer
+from app.rag.answer_guard import AnswerGuard, add_link, correction_note, offer_staff, safe_answer
 from app.rag.comparison import compute_facts
 from app.rag.persona import address_form, fix_address, self_identification, tidy, trim_words
 from app.rag.prompt_builder import PromptBuilder, search_note
@@ -268,8 +268,17 @@ class Orchestrator:
         text = self._polish(raw, address, names)
         report = self.guard.check(text, result.products, customer_texts)
         answer = Answer(text, result.products, search=result, raw=raw, stats=stats)
+        self._checked(answer, report, messages, raw, address, names, customer_texts, result)
+        answer.text = offer_staff(answer.text, question, address, self.guard.shop_info)
+        answer.text = add_link(answer.text, question, result.products)
+        return answer
+
+    def _checked(self, answer: Answer, report, messages: list[Message], raw: str, address: str, names: list[str],
+                 customer_texts: list[str], result) -> None:
+        """Answer guard: keep a clean answer, else ask once more, else trim or fall back to the template."""
+        text, stats = answer.text, answer.stats
         if report.ok:
-            return answer
+            return
         # one more try with the problems spelled out, then a templated answer from the context only
         answer.problems = report.kinds
         retry = [*messages, {"role": "assistant", "content": raw}, {"role": "user", "content": correction_note(report)}]
@@ -278,16 +287,19 @@ class Orchestrator:
         except LLMError:
             second = ""
         second_report = self.guard.check(second, result.products, customer_texts) if second else None
+        soft = {"length", "noprice"}  # an answer with only these problems is still worth sending
         if second_report and second_report.ok:
             answer.text, answer.guard = second, "regenerated"
-        elif second_report and second_report.kinds == ["length"]:
-            answer.text, answer.guard = trim_words(second), "trimmed"  # correct but long: shorten, keep the facts
-        elif report.kinds == ["length"]:
-            answer.text, answer.guard = trim_words(text), "trimmed"
+        elif second_report and set(second_report.kinds) <= soft:
+            # correct but long (shorten, keep the facts) or still without a price: better than the template
+            answer.text = trim_words(second) if second_report.words else second
+            answer.guard = "trimmed" if second_report.words else "regenerated"
+        elif set(report.kinds) <= soft:
+            answer.text = trim_words(text) if report.words else text
+            answer.guard = "trimmed" if report.words else "ok"
         else:
-            handoff = "promise" in report.kinds
+            handoff = bool({"promise", "contact", "warranty"} & set(report.kinds))
             answer.text, answer.guard = safe_answer(result.products, address, result, handoff=handoff), "template"
-        return answer
 
     def _polish(self, raw: str, address: str, names: list[str]) -> str:
         """Deterministic clean-up of a model answer: Markdown, persona wording, form of address."""

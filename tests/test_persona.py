@@ -131,3 +131,14 @@ def test_trim_words_keeps_opening_and_question():
     assert trim_words("Dạ ngắn thôi ạ.") == "Dạ ngắn thôi ạ."
     one = " ".join(["chữ."] * 200)
     assert word_count(trim_words(one)) <= MAX_WORDS
+
+
+def test_tidy_inch_marks_and_one_link():  # P0.6-6
+    from app.rag.persona import tidy
+    assert tidy('Dạ Uzo 225 có 3 size: 20", 24", 28" nha.') == "Dạ Uzo 225 có 3 size: 20 inch, 24 inch, 28 inch nha."
+    text = ("Dạ!\n• Vali A: 3 size, link: Vali A: https://x.vn/a/\n• Vali B: bền chắc, link: Vali B: https://x.vn/b/\n"
+            "• Vali C; link: https://x.vn/c/\nAnh/chị cần size nào ạ?")
+    assert tidy(text) == ("Dạ!\n• Vali A: 3 size, link: Vali A: https://x.vn/a/\n• Vali B: bền chắc\n• Vali C\n"
+                          "Anh/chị cần size nào ạ?")
+    assert tidy("Xem https://a.b/1 và https://a.b/2.") == "Xem https://a.b/1."
+    assert tidy('Dạ nhắn "gặp nhân viên" nha.') == 'Dạ nhắn "gặp nhân viên" nha.'

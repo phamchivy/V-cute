@@ -25,7 +25,7 @@ guard = AnswerGuard()
 @pytest.mark.parametrize("answer", [
     "Dạ mẫu UZO 6101 size 20 inch giá 790.000đ, size 24 inch giá 990.000đ ạ. Anh/chị thích màu nào ạ?",
     "Dạ UZO 20 inch chỉ 790k, rẻ hơn bản 24 inch 200k ạ.",  # 990k - 790k
-    "Dạ trong tầm 1 triệu thì có UZO 6101 ạ.",  # the customer's budget
+    "Dạ trong tầm 1 triệu thì có UZO 6101 (790k) ạ.",  # the customer's budget
     "Dạ balo M602 có ngăn laptop 15.6 inch, cổng sạc USB, giá 590 nghìn ạ. Link: https://hungphat.example/x-y",
     "Dạ vali 28 inch hợp đi dài ngày ạ, còn size 20 inch xách tay được.",  # general size advice
 ])
@@ -61,7 +61,7 @@ def test_english_words(text, expected):
 
 
 def test_brand_names_from_context_are_not_english():
-    report = guard.check("Dạ mẫu Marcello M602 rất hợp ạ.", [M602], ["balo laptop"])
+    report = guard.check("Dạ mẫu Marcello M602 (590k) rất hợp ạ.", [M602], ["balo laptop"])
     assert report.ok
     assert guard.check("Dạ mẫu TravelKing cũng hợp ạ.", [M602], ["balo laptop"]).english == ["travelking"]
 
@@ -142,9 +142,111 @@ def test_promise_note_and_handoff_template():
 
 
 def test_word_limit_130():
-    ok = "Dạ " + "mẫu UZO 6101 nhẹ " * 30  # 121 words
+    ok = "Dạ " + "mẫu UZO 790k nhẹ " * 30  # 121 words
     assert guard.check(ok, [UZO]).ok
-    long = "Dạ " + "mẫu UZO 6101 nhẹ " * 35  # 141 words
+    long = "Dạ " + "mẫu UZO 790k nhẹ " * 35  # 141 words
     report = guard.check(long, [UZO])
     assert report.kinds == ["length"] and report.words == 141
     assert "quá 130 từ" in correction_note(report)
+
+
+def test_invented_warranty_is_caught():  # P0.6-6: "bảo hành 12 tháng" on a catalog without warranty data
+    report = guard.check("Dạ shop mình bảo hành vali 12 tháng nha.", [UZO], ["bảo hành bao lâu"])
+    assert report.kinds == ["warranty"] and report.bad_warranty == [12]
+    assert "bảo hành" in correction_note(report)
+
+
+def test_warranty_from_the_data_passes():
+    tk = RetrievedProduct(id="HP_TVK1806", name="Vali nhựa PP Travelking 1806", score=0.9,
+                          document="Tên sản phẩm: Vali nhựa PP Travelking 1806\nBảo hành: 10 năm", metadata={})
+    pp = RetrievedProduct(id="HP_HP-668", name="Vali nhựa Hùng Phát PP 668", score=0.8,
+                          document="Tên sản phẩm: Vali nhựa Hùng Phát PP 668\nBảo hành: 2 năm – 1 đổi 1 nếu vỡ", metadata={})
+    kid = RetrievedProduct(id="HP_PIKA-P689", name="Balo chống gù Pika P689", score=0.7,
+                           document="Tên sản phẩm: Balo chống gù Pika P689\nBảo hành: 12 Tháng", metadata={})
+    ok = "Dạ 1806 bảo hành 10 năm, 668 bảo hành 2 năm (1 đổi 1 nếu vỡ), balo P689 bảo hành 1 năm ạ."
+    assert guard.check(ok, [tk, pp, kid]).ok
+    assert guard.check("Dạ 1806 được bảo hành tới 5 năm ạ.", [tk, pp]).bad_warranty == [60]
+    assert AnswerGuard(shop_info="Bảo hành chung: 3 năm").check("Dạ bảo hành 3 năm ạ.", [UZO]).ok
+    assert guard.check("Dạ vali 20 inch hợp chuyến 3 ngày, bảo hành thì em chưa có thông tin ạ.", [UZO]).ok
+
+
+from app.rag.answer_guard import offer_staff, staff_requests  # noqa: E402
+
+
+@pytest.mark.parametrize("question,kinds", [
+    ("vali UZO 6101 20 inch giảm giá được không shop?", ["discount", "price"]),
+    ("vali 20 inch giá bao nhiêu vậy shop?", ["price"]),
+    ("gia đình mình đi 2 tuần", []),
+    ("gửi ảnh vali 2103 cho mình xem với", ["photo"]),
+    ("gui hinh that cho minh", ["photo"]),
+    ("đặt giúp mình 1 cái vali Pika", ["order"]),
+    ("còn hàng vali Uzo 225 size 28 không shop?", ["stock"]),
+    ("ship về Đà Nẵng mất mấy ngày?", ["shipping"]),
+    ("Shop ở đâu vậy? Cho mình địa chỉ", ["contact"]),
+    ("vali 20 inch nào nhẹ nhất", []),
+    ("gửi anh xem mẫu nào bền nhé", []),  # "anh" = you, not a photo
+    ("còn size lớn hơn của mẫu đó không?", []),
+])
+def test_staff_requests(question, kinds):
+    assert staff_requests(question) == kinds
+
+
+def test_offer_staff():
+    q = "vali UZO giảm giá được không shop?"
+    assert offer_staff("Dạ mẫu này 790.000đ ạ.", q, "anh/chị") == (
+        'Dạ mẫu này 790.000đ ạ.\nPhần này anh/chị nhắn "gặp nhân viên" để nhân viên hỗ trợ trực tiếp nha.')
+    kept = 'Dạ giảm giá thì anh/chị nhắn "gặp nhân viên" giúp em nha.'
+    assert offer_staff(kept, q, "anh/chị") == kept
+    assert offer_staff("Dạ UZO nhẹ nhất ạ.", "vali nào nhẹ nhất", "chị") == "Dạ UZO nhẹ nhất ạ."
+    # price: fine when the answer has one, else (no prices in the catalog) a hand-over for the price
+    assert offer_staff("Dạ UZO 20 inch 790.000đ ạ.", "UZO giá bao nhiêu", "chị") == "Dạ UZO 20 inch 790.000đ ạ."
+    assert offer_staff("Dạ có Uzo 225 ạ.", "Uzo 225 giá bao nhiêu", "chị").endswith(
+        'Giá thì chị nhắn "gặp nhân viên" để nhân viên báo giá giúp mình nha.')
+    # with shop information, shipping / address questions are answered from it
+    assert offer_staff("Dạ shop ở 12 Lê Lợi ạ.", "shop ở đâu", "chị", shop_info="Địa chỉ: 12 Lê Lợi") == "Dạ shop ở 12 Lê Lợi ạ."
+
+
+@pytest.mark.parametrize("answer,found", [
+    ("Dạ shop ở Số 123 Đường ABC, Quận XYZ, Hà Nội ạ.", ["so 123 duong"]),
+    ("Dạ cửa hàng ở đường Lê Lợi, quận 1 ạ.", ["duong le loi, quan"]),
+    ("Dạ đi xa 2 tuần thì nếu anh/chị quan tâm, em gợi ý 28 inch ạ.", []),
+    ("Dạ anh/chị gọi hotline 0912 345 678 nha.", ["0912 345 678"]),
+    ("Dạ email shop là cskh@hungphat.vn ạ.", ["cskh@hungphat.vn"]),
+    ("Dạ vali 20 inch giá 1.190.000đ, nặng 3.0 kg ạ.", []),
+    ("Dạ em chưa có thông tin địa chỉ, anh/chị nhắn \"gặp nhân viên\" nha.", []),
+    ("Dạ mã HP_TVK8090 size 28 inch ạ.", []),
+])
+def test_invented_contact(answer, found):  # P0.6-6: "Số 123 Đường ABC, Quận XYZ"
+    from app.rag.answer_guard import invented_contact
+    assert invented_contact(answer) == found
+
+
+def test_contact_from_shop_info_passes():
+    info = "Địa chỉ: Số 12 Đường Lê Lợi, Quận 1. Hotline: 0912.345.678"
+    g = AnswerGuard(shop_info=info)
+    assert g.check("Dạ shop ở số 12 đường Lê Lợi, quận 1 ạ, hotline 0912 345 678.", [UZO]).ok
+    report = guard.check("Dạ shop ở Số 123 Đường ABC ạ.", [UZO])
+    assert report.kinds == ["contact"] and "gặp nhân viên" in correction_note(report)
+
+
+def test_add_link_when_asked():  # P0.6-6: "Cho mình link vali UZO 20 inch" answered without a link
+    from app.rag.answer_guard import add_link
+    text = "Dạ vali UZO 6101 size 20 inch – 790.000đ ạ."
+    assert add_link(text, "Cho mình link vali UZO 20 inch", [UZO]) == (
+        text + "\nLink: https://hungphat.example/san-pham/vali-uzo-6101-20")
+    assert add_link(text, "vali UZO 20 inch", [UZO]) == text  # no link asked for
+    linked = "Dạ link đây ạ: https://x.vn/a"
+    assert add_link(linked, "cho link", [UZO]) == linked
+    assert add_link(text, "cho link", [M602]) == text  # no link in the data
+    assert ("promise", ["call"]) == ("promise", __import__("app.rag.answer_guard", fromlist=["promises"]).promises(
+        "Em xin gửi địa chỉ cụ thể qua tin nhắn nha."))
+
+
+def test_product_named_without_price_is_soft():  # P0.6-6: "S118 rất hợp" without 320.000đ
+    report = guard.check("Dạ UZO 6101 siêu nhẹ, màu xinh ạ.", [UZO, M602])
+    assert report.kinds == ["noprice"] and report.unpriced == ["6101"]
+    assert "thiếu giá của mẫu 6101" in correction_note(report)
+    assert guard.check("Dạ UZO 6101 size 20 inch chỉ 790k ạ.", [UZO, M602]).ok
+    unpriced = RetrievedProduct(id="HP_UZO-225", name="Vali nhựa Uzo 225", score=0.9,
+                                document="Tên sản phẩm: Vali nhựa Uzo 225\nGiá: liên hệ", metadata={})
+    assert guard.check("Dạ Uzo 225 nặng 2.7 kg ạ.", [unpriced]).ok  # the real catalog has no prices

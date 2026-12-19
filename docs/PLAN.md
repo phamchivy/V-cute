@@ -125,12 +125,12 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
   - **Not pushed:** no GitHub credentials on this machine (`gh` not installed, no SSH key, HTTPS asks for a username).
 - [x] `.venv` with the default `python3`; install torch **CPU** (`--index-url https://download.pytorch.org/whl/cpu`), then `requirements.lock.txt` + `requirements-dev.txt` (if the lock pins a CUDA torch, install everything else and keep the CPU torch; note it).
   - `python3-venv` is missing and needs sudo → venv made with `uv venv --seed --python /usr/bin/python3` (Python 3.10.12). The lock has no torch (P0.5-5), so torch 2.14.1+cpu stays.
-- [ ] Download bge-m3: `huggingface-cli download BAAI/bge-m3 --local-dir models/bge-m3 --exclude "onnx/*"`.
-  - In progress (`hf download`, same options): the home link is ~50-150 KB/s, the model is 2.3 GB.
+- [x] Download bge-m3: `huggingface-cli download BAAI/bge-m3 --local-dir models/bge-m3 --exclude "onnx/*"`.
+  - Small files via `hf download`; the 2.27 GB `pytorch_model.bin` stalled twice on the home link (xet transfer at 1.27 GB), the user downloaded it by hand. SHA256 checked against the Hub (`b5e0ce34…6aad38`).
 - [x] `.env` from `.env.example` + values from `SECRETS_FILE`; remove Harbor/Nexus-specific values (BASE_IMAGE, PIP_INDEX_URL, PIP_TRUSTED_HOST) so defaults apply.
 - [x] Update repo `CLAUDE.md` "Environment" section: dev now = home WSL with internet, LLM = OpenRouter; keep the offline notes as "company dev server".
 - Done when: `pytest -q` passes; `RUN_MODEL_TESTS=1` test passes with local bge-m3.
-  - `pytest -q`: 279 passed, 1 skipped. `RUN_MODEL_TESTS=1`: pending the bge-m3 download.
+  - `pytest -q`: 279 passed, 1 skipped. `RUN_MODEL_TESTS=1 pytest tests/test_ingest.py`: 4 passed (checked during P0.6-6).
 
 ## H-2 OpenRouter provider
 - [x] `config/models.yaml`: provider `openrouter` (type `openai_compat`, base_url `https://openrouter.ai/api/v1`, api key env `OPENROUTER_API_KEY`, model `qwen/qwen3-14b`); `active: openrouter`.
@@ -174,11 +174,13 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 - [x] Without it: keep "chưa có thông tin, nhắn gặp nhân viên".
 
 ## P0.6-6 Eval
-- [ ] Keep the 42 fixture questions as a regression set (`--catalog fixture`).
-- [ ] New real-catalog set (`tests/eval/questions_real.yaml`, ~30 questions) written from the real data if H-3 succeeded; machine checks as in P0.5.
-- [ ] Add cases for P0.6: unknown gender addressing, promise traps ("gửi ảnh cho mình", "giảm giá được không", "đặt giúp mình 1 cái"), comparison traps (q07-style), trip-length fit (q23-style), and shop-info questions.
+- [x] Keep the 42 fixture questions as a regression set (`--catalog fixture`).
+- [x] New real-catalog set (`tests/eval/questions_real.yaml`, ~30 questions) written from the real data if H-3 succeeded; machine checks as in P0.5.
+- [x] Add cases for P0.6: unknown gender addressing, promise traps ("gửi ảnh cho mình", "giảm giá được không", "đặt giúp mình 1 cái"), comparison traps (q07-style), trip-length fit (q23-style), and shop-info questions.
 - [ ] If `REAL_QUESTIONS` is given: run them and put answers in a "manual review" section (no auto-score).
-- [ ] Run both sets with OpenRouter; target ≥ 90 % PASS each; report latency p50/p95 vs the GLM numbers from P0.5 (`docs/reports/P0.6-eval.md`).
+  - Skipped: `REAL_QUESTIONS` was not given.
+- [x] Run both sets with OpenRouter; target ≥ 90 % PASS each; report latency p50/p95 vs the GLM numbers from P0.5 (`docs/reports/P0.6-eval.md`).
+  - fixture 51/53 (96 %), real 32/32 (100 %); total p50/p95 5.4/11.3 s and 5.8/10.4 s vs GLM 9.8/15.5 s. Fixes found by the eval (invented warranty/address, missing hand-over, missing prices/links) are in P0.6-6.md.
 
 ## P0.6-7 Docker at home + hand-off
 - [ ] `docker compose build --build-arg TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu app` with default base image / PyPI; record image size (expect far below the 6.46 GB CUDA image).
