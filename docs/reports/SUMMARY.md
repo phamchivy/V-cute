@@ -1,4 +1,64 @@
-# P0 + P0.5 summary
+# P0 + P0.5 + P0.6 summary
+
+## P0.6 (home WSL, OpenRouter, real catalog): 2026-12-19
+
+Branch `p0.6` in `~/V-cute` (home WSL), 11 commits on top of `refactor/p0` (`d90c379`), **not pushed** (no GitHub
+credentials on this PC) → exported with `scripts/export_release.sh`. Plan: `docs/PLAN-P0.6.md`, appended to
+`docs/PLAN.md`. Each task has its report in `docs/reports/`.
+
+`python -m pytest -q`: **450 passed, 1 skipped**; `RUN_MODEL_TESTS=1` (real bge-m3): 4 passed.
+
+| Task | Status | Commit | Evidence |
+|---|---|---|---|
+| docs | done | `ab0d8d2` | P0.6 plan in `docs/` and appended to `PLAN.md` |
+| H-1 Home setup | done | `87f9104` (+ update in `195036e`) | repo from bundle, venv (uv, CPU torch 2.14.1), `.env` (secrets not printed to files, not committed), CLAUDE.md environment; bge-m3 complete (weights file downloaded by the user, SHA256 checked) |
+| H-2 OpenRouter provider | done | `94cbe2f` | `llm.active: openrouter`, `qwen/qwen3-14b`, reasoning off; smoke 3.2 s; upstream logged |
+| H-3 Real data | done | `a57e017` | sitemap crawl of hungphat-jsc.com: 93 lines / 190 variants, **no prices on the site** → "Giá: liên hệ" handling |
+| P0.6-1 Form of address | done | `723eefc` | anh/chị by default, stored self-identification, deterministic fix of a guessed "anh"/"chị" |
+| P0.6-2 No impossible promises | done | `4697f1e` | prompt rules + promise guard (photo, discount, order, call, stock, shipping) + hand-over template |
+| P0.6-3 Comparisons & trip length | done | `7b08169` | comparison facts computed in code, comparison guard, trip-length size hint |
+| P0.6-4 Tone & length | done | `1597d96` | softer tone, no template leaks, 130-word limit with trim |
+| P0.6-5 Shop info | **input missing** | `db886ad` | `SHOP_INFO` not given: optional `config/shop_info.md` loader, inactive |
+| P0.6-6 Eval | done (REAL_QUESTIONS not given) | `195036e` | fixture **51/53 (96 %)**, real catalog **32/32 (100 %)**; fixes for invented warranty/address, missing hand-over, prices, links |
+| P0.6-7 Docker + hand-off | done | `2878b12` | CPU image **2.34 GB** (CUDA: 6.46 GB); ingest 190/190 in Docker, `/ready` 200, 5-turn demo OK; DEPLOY.md |
+
+### Where the bot stands (`P0.6-eval.md`)
+
+| | GLM, P0.5 | OpenRouter qwen3-14b, P0.6 |
+|---|---|---|
+| Score | 39/42 (93 %), fixture | fixture 51/53 (96 %), real catalog 32/32 (100 %) |
+| Latency p50 / p95 | 9.8 s / 15.5 s | 5.4 s / 11.3 s (fixture), 5.8 s / 10.4 s (real) |
+| LLM p50 / p95 | 8.5 s / 14.3 s | 4.8 s / 10.3 s, 5.2 s / 9.8 s |
+
+### Open points
+
+- **Rotate the OpenRouter key**: during H-1 it was shown once in the agent's terminal output (not written to any
+  file but `.env`, not in git).
+- `SHOP_INFO` (address, hotline, shipping, returns) and `REAL_QUESTIONS` were not given. Without shop info the bot
+  says it has no such information and offers "gặp nhân viên"; the guard blocks invented addresses/phones/warranty.
+- The real site lists no prices: every price question goes to staff. Suitcase pages list no colours.
+- Docker Desktop on this PC: registry pulls and BuildKit hang, container DNS fails; workarounds in DEPLOY.md
+  (troubleshooting) and P0.6-7.md.
+- Demo quality notes for P1: colour question on suitcases, a follow-up after `#bot on` lost the product line,
+  slow first answer after container start (cold embedding).
+- Facebook is not set up (out of scope here); Messenger was mocked everywhere.
+
+## How to run (P0.6, home WSL)
+
+```sh
+. .venv/bin/activate
+python -m pytest -q
+python -m scripts.llm_smoke                                         # OpenRouter (OPENROUTER_API_KEY in .env)
+CHROMA_PATH=data/chroma_fixture DATA_PATH=tests/fixtures/sample_products.json python -m pipelines.ingest
+DATA_PATH=data/input/hungphat_products_20261219.json python -m pipelines.ingest      # real catalog -> data/chroma
+python -m scripts.eval_questions --score --catalog fixture          # -> docs/reports/P0.6-eval-fixture.md
+python -m scripts.eval_questions --score --catalog real             # -> docs/reports/P0.6-eval-real.md
+TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu docker compose build app   # see DEPLOY.md on Docker Desktop
+```
+
+The sections below are the P0 / P0.5 summary from the company dev server (paths and commands of that time).
+
+# P0 + P0.5 summary (company dev server)
 
 Branch `refactor/p0` in `/home/vht/phamchivy/V-cute`: 16 commits on top of `main` (`dc954a8`), **not pushed**.
 Each task has its own report in `docs/reports/`. The plans are in `docs/PLAN.md` (P0 and P0.5) and
