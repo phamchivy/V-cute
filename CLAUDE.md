@@ -4,12 +4,19 @@ Vietnamese RAG chatbot on Facebook Messenger for Hùng Phát (luggage/bags selle
 Goal now: a stable P0 that can run a 1-week live test on one Page. Keep it simple; anything beyond P0 is out of scope.
 Task list and progress: `docs/PLAN.md` (update checkboxes as you go).
 
-## Environment (dev)
-- Dev machine has no direct internet; pip goes through the configured Nexus, Docker images through Harbor (`harbor.vht.vn/proxy-cache/...`). Facebook is NOT reachable from here → Messenger is always mocked in dev.
-- Use the machine's default `python3`; create `.venv` in repo root. Pin the same minor version in the Dockerfile.
-- LLM: GLM via OpenAI-compatible API — see the user-level CLAUDE.md for how to call it. Never hardcode keys/URLs.
-- Embedding model is on disk (BAAI/bge-m3, 1024-dim). Load by path from `EMBEDDING_MODEL_PATH` (default `./models/bge-m3`). Set `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`.
-- Product data: use mock fixture `tests/fixtures/sample_products.json` (~20 realistic products). Real data later via `DATA_PATH`.
+## Environment (dev = home WSL, since P0.6)
+- Home PC, WSL2 Ubuntu, repo at `~/V-cute` (Linux filesystem; never work under `/mnt/c`). Direct internet: PyPI, Docker Hub, Hugging Face, OpenRouter.
+- No sudo. `python3-venv` is not installed, so the venv is made with `uv venv --seed --python /usr/bin/python3 .venv` (same Python 3.10 as the Dockerfile). torch: CPU wheel (`--index-url https://download.pytorch.org/whl/cpu`), then `requirements.lock.txt` + `requirements-dev.txt`.
+- Docker works from WSL without sudo. Default base image / PyPI; build the CPU image (`TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu`, set in `.env`).
+- LLM: **OpenRouter** (`llm.active: openrouter`, model `qwen/qwen3-14b`, thinking off), key in `.env` as `OPENROUTER_API_KEY`. The company GLM gateway is not reachable from home: the `glm` provider stays in `config/models.yaml`, inactive. Never hardcode keys/URLs.
+- Embedding model: BAAI/bge-m3 (1024-dim) downloaded to `./models/bge-m3` (`EMBEDDING_MODEL_PATH`); loaded by path, offline at runtime.
+- Facebook is not set up yet (next phase) → Messenger is always mocked in dev.
+- Product data: real crawl of hungphat-jsc.com when available (`DATA_PATH`), else the fixture `tests/fixtures/sample_products.json`.
+
+### Company dev server (P0–P0.5, offline)
+- No direct internet; pip goes through the configured Nexus, Docker images through Harbor (`harbor.vht.vn/proxy-cache/...`).
+- LLM: GLM via the OpenAI-compatible gateway (`GLM_BASE_URL`, `GLM_API_KEY`, `LLM_ACTIVE=glm`); see the user-level CLAUDE.md there.
+- bge-m3 is on disk; set `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`.
 
 ## Target structure
 ```

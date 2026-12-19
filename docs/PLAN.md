@@ -118,14 +118,19 @@ If blocked: write the reason under the task in `docs/PLAN.md`, skip it, continue
 - LLM: **OpenRouter**, model `qwen/qwen3-14b`, thinking off. The company GLM gateway is NOT reachable here; keep the `glm` provider in config but inactive.
 
 ## H-1 Home setup
-- [ ] Copy release files from `RELEASE_DIR` to `~/vcute-release/`; `sha256sum -c SHA256SUMS`.
-- [ ] Clone the bundle into `~/V-cute` (directory may already exist and be empty: `git clone <bundle> .`); checkout `refactor/p0`; create branch `p0.6`.
-- [ ] `git remote set-url origin https://github.com/phamchivy/V-cute.git`; push `refactor/p0` if GitHub auth works (`gh auth status` / ssh), else note it in the report.
-- [ ] `.venv` with the default `python3`; install torch **CPU** (`--index-url https://download.pytorch.org/whl/cpu`), then `requirements.lock.txt` + `requirements-dev.txt` (if the lock pins a CUDA torch, install everything else and keep the CPU torch; note it).
+- [x] Copy release files from `RELEASE_DIR` to `~/vcute-release/`; `sha256sum -c SHA256SUMS`.
+  - `RELEASE_DIR` had no `SHA256SUMS` (only `RELEASE.txt`, the tarball and the bundle). Checked instead: `git bundle verify` OK (head `d90c379` = `RELEASE.txt`), and the tarball content is identical to that commit (`diff -r`). Hashes recorded in `docs/reports/H-1.md`.
+- [x] Clone the bundle into `~/V-cute` (directory may already exist and be empty: `git clone <bundle> .`); checkout `refactor/p0`; create branch `p0.6`.
+- [x] `git remote set-url origin https://github.com/phamchivy/V-cute.git`; push `refactor/p0` if GitHub auth works (`gh auth status` / ssh), else note it in the report.
+  - **Not pushed:** no GitHub credentials on this machine (`gh` not installed, no SSH key, HTTPS asks for a username).
+- [x] `.venv` with the default `python3`; install torch **CPU** (`--index-url https://download.pytorch.org/whl/cpu`), then `requirements.lock.txt` + `requirements-dev.txt` (if the lock pins a CUDA torch, install everything else and keep the CPU torch; note it).
+  - `python3-venv` is missing and needs sudo → venv made with `uv venv --seed --python /usr/bin/python3` (Python 3.10.12). The lock has no torch (P0.5-5), so torch 2.14.1+cpu stays.
 - [ ] Download bge-m3: `huggingface-cli download BAAI/bge-m3 --local-dir models/bge-m3 --exclude "onnx/*"`.
-- [ ] `.env` from `.env.example` + values from `SECRETS_FILE`; remove Harbor/Nexus-specific values (BASE_IMAGE, PIP_INDEX_URL, PIP_TRUSTED_HOST) so defaults apply.
-- [ ] Update repo `CLAUDE.md` "Environment" section: dev now = home WSL with internet, LLM = OpenRouter; keep the offline notes as "company dev server".
+  - In progress (`hf download`, same options): the home link is ~50-150 KB/s, the model is 2.3 GB.
+- [x] `.env` from `.env.example` + values from `SECRETS_FILE`; remove Harbor/Nexus-specific values (BASE_IMAGE, PIP_INDEX_URL, PIP_TRUSTED_HOST) so defaults apply.
+- [x] Update repo `CLAUDE.md` "Environment" section: dev now = home WSL with internet, LLM = OpenRouter; keep the offline notes as "company dev server".
 - Done when: `pytest -q` passes; `RUN_MODEL_TESTS=1` test passes with local bge-m3.
+  - `pytest -q`: 279 passed, 1 skipped. `RUN_MODEL_TESTS=1`: pending the bge-m3 download.
 
 ## H-2 OpenRouter provider
 - [ ] `config/models.yaml`: provider `openrouter` (type `openai_compat`, base_url `https://openrouter.ai/api/v1`, api key env `OPENROUTER_API_KEY`, model `qwen/qwen3-14b`); `active: openrouter`.

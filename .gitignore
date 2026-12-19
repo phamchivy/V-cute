@@ -18,3 +18,4 @@ pipelines/crawl/crawler_env/
 pipelines/crawl/hungphat_data_*/
 log_files/
 *.log
+.venv-crawl/
