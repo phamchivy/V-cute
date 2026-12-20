@@ -243,8 +243,8 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] Guard accepts claims that come from knowledge/shop_info; generic claims outside them must be phrased as general advice, never as shop facts.
 
 ## P1-5 Structured generation
-- [ ] The answer model returns JSON: `message` (prose, no product facts), `products` [{`id`, `reason`}] chosen only from the candidate ids given, `ask` (optional question). Code renders product lines (display name, size, weight, key features, warranty, link) from data, then joins message + products + ask. Unknown id → dropped; invalid JSON → one retry → safe template.
-- [ ] Simplify `answer_guard` accordingly: keep contact/shop-fact, promise, English, length checks; remove product-number regex patches made unnecessary by rendering. Report what was removed.
+- [x] The answer model returns JSON: `message` (prose, no product facts), `products` [{`id`, `reason`}] chosen only from the candidate ids given, `ask` (optional question). Code renders product lines (display name, size, weight, key features, warranty, link) from data, then joins message + products + ask. Unknown id → dropped; invalid JSON → one retry → safe template.
+- [x] Simplify `answer_guard` accordingly: keep contact/shop-fact, promise, English, length checks; remove product-number regex patches made unnecessary by rendering. Report what was removed.
 
 ## P1-6 Hand-off that tells the truth
 - [ ] `app/core/notifier.py`: pluggable; Telegram implementation via `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` (optional). Message: customer label (hashed PSID + first name if available), intent (handoff/order/wholesale/price), profile slots, focus/shown products, last 6 messages, link to Page inbox.

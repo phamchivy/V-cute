@@ -180,3 +180,9 @@ def test_services_build_a_router_from_config(settings, chroma_index, fake_embedd
         assert router.mode == "auto" and router.llm is llm and "JSON" in router.prompt
     finally:
         services.shutdown()
+
+
+def test_comparative_among_shown_is_a_detail_question():
+    from app.core.intent import rule_intent
+    assert rule_intent("cái nào rẻ hơn vậy bạn?", has_shown=True).intent == "product_detail"
+    assert rule_intent("cái nào rẻ hơn vậy bạn?", has_shown=False).intent != "product_detail"

@@ -24,6 +24,7 @@ from app.rag.knowledge import Knowledge
 from app.rag.persona import address_form, fix_address, self_identification, tidy, trim_words
 from app.rag.prompt_builder import PromptBuilder, search_note
 from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
+from app.rag import structured as sa
 
 log = logging.getLogger(__name__)
 
@@ -62,6 +63,8 @@ PAYLOAD_QUERIES = {
     "TUI_XACH": "Tư vấn giúp mình túi xách",
     "GIA_RE": "Shop có sản phẩm nào giá rẻ dưới 500 nghìn không?",
 }
+HANDOFF_OFFER_INTRO = ('Dạ phần này em chưa hỗ trợ được ạ, {address} nhắn "gặp nhân viên" để nhân viên hỗ trợ trực tiếp '
+                       "nha. Mẫu phù hợp bên em:")
 COMMAND_TEXTS = {Command.HANDOFF: HANDOFF_TEXT, Command.BOT_OFF: BOT_OFF_TEXT, Command.BOT_ON: BOT_ON_TEXT}
 
 
@@ -123,6 +126,8 @@ class Answer:
     plan: Optional[policy.Plan] = None  # what the dialogue policy decided (P1-3)
     handoff: bool = False  # the customer asked for a person (router intent): run the hand-off command
     knowledge: list[str] = field(default_factory=list)  # knowledge sections given to the model (P1-4)
+    structured: bool = False  # the model answered in JSON and the product lines were rendered (P1-5)
+    dropped: list[str] = field(default_factory=list)  # product labels the model invented (P1-5)
 
     @property
     def product_ids(self) -> list[str]:
@@ -138,6 +143,10 @@ class Answer:
                 fields["clarify"] = self.plan.clarify
         if self.knowledge:
             fields["knowledge"] = self.knowledge
+        if self.structured:
+            fields["answer_format"] = "json"
+            if self.dropped:
+                fields["dropped_labels"] = self.dropped
         if self.search and self.search.filtered and self.search.constraints and not self.search.constraints.is_empty():
             fields["filters"] = self.search.constraints.as_dict()
             if self.search.relaxed:
@@ -165,6 +174,7 @@ class Orchestrator:
         clock: Callable[[], float] = time.time,
         router: Optional[IntentRouter] = None,
         knowledge: Optional[Knowledge] = None,
+        structured: bool = False,
     ):
         self.settings = settings
         self.store = store
@@ -179,6 +189,7 @@ class Orchestrator:
         self._clock = clock
         self.router = router or IntentRouter(None, "", "off")
         self.knowledge = knowledge or Knowledge({})
+        self.structured = structured and bool(getattr(prompts, "json_template", ""))
 
     # -- entry point (runs in a dispatcher worker, one event per customer at a time) ----------
     def handle(self, event: IncomingEvent) -> None:
@@ -311,6 +322,7 @@ class Orchestrator:
         stats.embed_ms = result.embed_ms
         stats.retrieve_ms = max((time.perf_counter() - t) * 1000 - result.embed_ms, 0.0)
         focus = referred[0] if len(referred) == 1 else None
+        policy.widen_for_complete(plan, result, turn.parsed)
 
         facts = compute_facts(result.products).block() if plan.max_products > 1 else ""
         note = "\n".join(x for x in (state_note(state, turn, referred), search_note(result) if plan.products == "search" else "") if x)
@@ -319,7 +331,7 @@ class Orchestrator:
         answer_knowledge = knowledge  # for the guard: sizes and words of the knowledge are sourced
         messages = self.prompts.build(question, result.products, history, note=note, address=address, facts=facts,
                                       instructions=plan.instruction_text(), with_products=plan.products != "none",
-                                      extra_system=self.knowledge.block(topics))
+                                      extra_system=self.knowledge.block(topics), structured=self.structured)
         try:
             raw = self._complete(messages, stats)
         except LLMError as exc:
@@ -327,6 +339,12 @@ class Orchestrator:
             return done(Answer(FALLBACK_TEXT, result.products, ok=False, search=result, stats=stats, plan=plan))
 
         names = [p.name for p in result.products]
+        if self.structured:
+            answer = self._structured_answer(messages, raw, stats, plan, result, question, state, turn, address,
+                                             names, last_bot, customer_texts, answer_knowledge, topics)
+            shown = answer.products if answer.guard != "template" else []
+            answer.products = result.products
+            return done(self._tail(answer, plan, question, address, result, state, focus, shown))
         text = self._finish(self._polish(raw, address, names), plan, last_bot)
         report = self.guard.check(text, result.products, customer_texts, answer_knowledge)
         if policy.premium_advice(text, plan.budget_cap):
@@ -334,16 +352,122 @@ class Orchestrator:
         answer = Answer(text, result.products, search=result, raw=raw, stats=stats, plan=plan, knowledge=topics)
         self._checked(answer, report, messages, raw, address, names, customer_texts, result)
         answer.text = self._finish(answer.text, plan, last_bot)
+        return done(self._tail(answer, plan, question, address, result, state, focus))
+
+    def _tail(self, answer: Answer, plan: policy.Plan, question: str, address: str, result: SearchResult,
+              state: ConversationState, focus: Optional[RetrievedProduct],
+              shown: Optional[list[RetrievedProduct]] = None) -> Answer:
+        """Hand-over line, link on request, products shown, clarification count."""
         if plan.products != "none" or plan.handoff_offer:
             answer.text = offer_staff(answer.text, question, address, self.guard.shop_info)
         answer.text = add_link(answer.text, question, result.products)
-        shown = mentioned(answer.text, result.products)
-        conversation.record_shown(state, shown, focus=(focus.id, focus.name) if focus is not None else None)
+        if shown is None or answer.guard == "template":
+            pairs = mentioned(answer.text, result.products)
+        else:
+            pairs = [(p.id, p.name) for p in shown]
+        conversation.record_shown(state, pairs, focus=(focus.id, focus.name) if focus is not None else None)
         if plan.clarify:
             state.clarify_count += 1
-        elif shown:
+        elif pairs:
             state.clarify_count = 0
-        return done(answer)
+        return answer
+
+    # -- structured answers (P1-5) ---------------------------------------------------------------------------
+    def _structured_answer(self, messages: list[Message], raw: str, stats: AnswerStats, plan: policy.Plan,
+                           result: SearchResult, question: str, state: ConversationState, turn: TurnUpdate,
+                           address: str, names: list[str], last_bot: str, customer_texts: list[str],
+                           knowledge: str, topics: list[str]) -> Answer:
+        """JSON reply -> rendered text -> guard on the model's own words. Invalid JSON: one retry, then a template;
+        a guard problem: one corrected retry, then a template. `Answer.products` holds the products presented."""
+        products = result.products
+        max_products = plan.max_products if plan.products != "none" else 0
+        sizes = self._wanted_sizes(turn, state)
+        priorities = state.profile.get("priorities") or ()
+        polish = lambda text: self._polish(text, address, names)  # noqa: E731
+
+        must_pick = (plan.products == "search" and plan.intent in ("product_search", "need_advice")
+                     and not plan.clarify and products and max_products)
+
+        def compose(raw_text: str):
+            reply = sa.parse_reply(raw_text, len(products), max_products)
+            if reply is None:
+                return None
+            if must_pick and not reply.picks:
+                reply.picks.append(sa.Pick(0))  # the plan presents a product: the top-ranked one (live eval)
+                reply.dropped.append("auto:P1")
+            if plan.show_all:
+                picked = {pick.index for pick in reply.picks}
+                reply.picks += [sa.Pick(i) for i in range(min(len(products), max_products)) if i not in picked]
+            text, shown = sa.render(reply, products, fallback_sizes=sizes, question=question, priorities=priorities,
+                                    last_bot=last_bot, polish=polish)
+            text = self._finish(text, plan, last_bot)
+            report = self.guard.check(polish(sa.prose(reply)), products, customer_texts, knowledge)
+            report.unpriced = []  # rendered lines carry the price whenever the data has one
+            if policy.premium_advice(text, plan.budget_cap):
+                report.service.append("khách có ngân sách thấp: không đề xuất vali khung nhôm / nhôm nguyên khối")
+            return reply, text, shown, report
+
+        answer = Answer("", products, search=result, raw=raw, stats=stats, plan=plan, knowledge=topics,
+                        structured=True)
+        first = compose(raw)
+        history = [*messages, {"role": "assistant", "content": raw}]
+        if first is None:
+            answer.problems = ["json"]
+            second = self._retry(history, sa.JSON_RETRY, stats, compose)
+            if second is None:
+                return self._structured_template(answer, products, address, result, sizes, question, plan)
+            first, history = second
+            answer.guard = "regenerated"
+        reply, text, shown, report = first
+        answer.dropped = reply.dropped
+        if report.ok or set(report.kinds) <= {"length"}:
+            answer.text, answer.products = text, shown
+            return answer
+        answer.problems = [*answer.problems, *report.kinds]
+        second = self._retry(history, correction_note(report) + " " + sa.JSON_REMINDER, stats, compose)
+        if second is not None and set(second[0][3].kinds) <= {"length"}:
+            reply, text, shown, _ = second[0]
+            answer.text, answer.products, answer.guard = text, shown, "regenerated"
+            answer.dropped = reply.dropped
+            return answer
+        handoff = bool({"promise", "contact", "warranty", "service"} & set(report.kinds))
+        return self._structured_template(answer, products, address, result, sizes, question, plan, handoff)
+
+    def _retry(self, history: list[Message], note: str, stats: AnswerStats, compose):
+        """One more model call with `note`; (composed, history) or None."""
+        try:
+            raw = self._complete([*history, {"role": "user", "content": note}], stats)
+        except LLMError:
+            return None
+        out = compose(raw)
+        return (out, [*history, {"role": "user", "content": note}, {"role": "assistant", "content": raw}]) if out else None
+
+    def _structured_template(self, answer: Answer, products: list[RetrievedProduct], address: str,
+                             result: SearchResult, sizes: list, question: str, plan: policy.Plan,
+                             handoff: bool = False) -> Answer:
+        if not products or plan.products == "none":
+            answer.text = safe_answer([], address, result, handoff=handoff)
+        else:
+            if handoff:
+                intro = HANDOFF_OFFER_INTRO.format(address=address)
+            elif result.relaxed and result.constraints:
+                intro = f"Dạ shop chưa có mẫu đúng yêu cầu ({result.constraints.describe()}) ạ, các mẫu gần nhất là:"
+            else:
+                intro = f"Dạ em gửi {address} mẫu phù hợp ạ:"
+            answer.text = sa.template(products, address, intro, max_products=max(plan.max_products, 1),
+                                      fallback_sizes=sizes, question=question)
+        answer.guard = "template"
+        return answer
+
+    @staticmethod
+    def _wanted_sizes(turn: TurnUpdate, state: ConversationState) -> list:
+        """Sizes to show for a product line, in order: this message, the profile, the trip length."""
+        c = turn.constraints
+        if getattr(c, "size_cmp", None):
+            return []  # "còn size lớn hơn không?": show the sizes, not the one asked before
+        out = [getattr(c, "size_inch", None), state.profile.get("size")]
+        out += list(getattr(c, "trip_sizes", ()) or ())
+        return [x for x in out if x is not None]
 
     def _knowledge_topics(self, plan: policy.Plan, question: str) -> list[str]:
         """Knowledge sections for this turn (P1-4): what the question is about; for knowledge / compare questions
@@ -379,6 +503,7 @@ class Orchestrator:
         result = self.retriever.retrieve(query, max(self.top_k, plan.candidates), turn.constraints)
         products, dropped = policy.apply_budget(result.products, plan.budget_cap)
         products = policy.adults_first(policy.priorities_first(products, state), state)
+        products = policy.new_first(products, state, question)
         result = replace(result, products=products[: max(plan.candidates, 1)],
                          complete=result.complete and not dropped and len(products) <= plan.candidates)
         return result, []

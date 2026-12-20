@@ -6,6 +6,7 @@ llm:
   active: openrouter       # openrouter | glm | local   (env LLM_ACTIVE overrides)
   timeout_s: 30            # per attempt
   retries: 1               # extra attempts on timeout, connection error, 429, 5xx
+  answer_format: json      # P1-5: json = the model picks products, code renders their facts | text   (env LLM_ANSWER_FORMAT)
   router:                  # P1-2 intent + slots call (app/core/intent.py)
     mode: auto             # auto: the model only when the rules are unsure | always | off   (env LLM_ROUTER_MODE)
     provider: ""           # default: the active provider

@@ -99,6 +99,7 @@ _KNOWLEDGE = (r"\b(?:nen|chon|lua chon) (?:mua )?(?:size|co|chat lieu|loai|hang|
               r"\b(?:hot trend|xu huong|mau hot|dang hot|thinh hanh)\b",
               r"\b(?:bao quan|ve sinh|giat|lau chui|cach (?:chon|dung|xep|mo))\b",
               r"\bbao nhieu kg\b.{0,20}\b(?:may bay|xach tay|ky gui)\b|\b(?:mang|xach) len may bay duoc\b")
+_AMONG_SHOWN = r"\b(?:cai|mau|con|loai) nao\b.{0,20}\bhon\b"  # "mẫu rẻ nhất trong đó" stays a sorted search
 _COMPARE = (r"\bso sanh\b", r"\bvs\b|\bversus\b", r"\b(?:hay|voi|hoac)\b.{1,30}\b(?:tot hon|hon|nen chon|chon cai nao)\b",
             r"\bchon cai nao\b")
 _NEED = (r"\btu van\b", r"\b(?:muon|can|dinh|tinh) (?:mua|tim|chon|sam)\b", r"\b(?:cho|tang) (?:con|be|me|bo|chong|vo|ban)\b",
@@ -180,8 +181,11 @@ def rule_intent(text: str, *, has_shown: bool = False, has_reference: bool = Fal
         return sure("product_detail")
     if _LIGHT.search(t):
         return sure("product_search")  # "loại nhẹ"
+    if (has_shown and re.search(_AMONG_SHOWN, t)
+            and not (c.category or c.material or c.size_inch or c.colors or c.price_max or c.price_min)):
+        return sure("product_detail")  # "cái nào rẻ hơn" right after two balos: compare those, no new search
     if c.sort:
-        return sure("product_search")  # "mẫu rẻ nhất trong đó", "loại nào nhẹ nhất"
+        return sure("product_search")  # "loại nào nhẹ nhất"
     if (has_shown and words <= 8 and (_any(t, *_DETAIL) or _COLOUR_WORD.search(raw.lower()))
             and not (c.category or c.material or c.size_inch or c.colors)):
         return sure("product_detail")

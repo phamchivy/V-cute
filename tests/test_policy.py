@@ -243,3 +243,32 @@ def test_worry_about_breaking_puts_hard_shells_first():
     assert [p.name for p in policy.priorities_first(items, s)] == [p.name for p in items]
     s.profile["priorities"] = ["chong vo"]
     assert [p.name for p in policy.priorities_first(items, s)] == ["Vali PC", "Vali nhựa ABS", "Vali vải 066"]
+
+
+def test_more_puts_shown_products_last():
+    from types import SimpleNamespace as P
+    items = [P(id="A", product_ids=("A",)), P(id="B", product_ids=("B",))]
+    s = ConversationState()
+    s.shown = ["A"]
+    assert [p.id for p in policy.new_first(items, s, "cho xem thêm vài mẫu")] == ["B", "A"]
+    assert [p.id for p in policy.new_first(items, s, "vali 24 inch")] == ["A", "B"]
+
+
+def test_study_abroad_is_not_a_kids_suitcase():
+    from app.core.conversation import apply_slots
+    s = ConversationState()
+    turn = update(s, "chị muốn mua vali cho con gái đi du học", now=1.0)
+    apply_slots(s, turn, {"user": "tre em", "purpose": "du hoc"})
+    assert s.profile.get("user") != "tre em"
+
+
+def test_complete_small_filtered_result_is_shown_in_full():
+    from types import SimpleNamespace as NS
+    from app.rag.query_parser import QueryConstraints
+    plan = policy.Plan("product_search", products="search", max_products=2, candidates=3)
+    result = NS(products=[1, 2, 3], complete=True, filtered=True)
+    policy.widen_for_complete(plan, result, QueryConstraints(price_max=400_000))
+    assert plan.max_products == 3 and "đủ 3 mẫu" in plan.instructions[-1]
+    plan = policy.Plan("product_search", products="search", max_products=2, candidates=3)
+    policy.widen_for_complete(plan, result, QueryConstraints())
+    assert plan.max_products == 2

@@ -13,7 +13,9 @@
   information (P0.6-6: the model invented "bảo hành 12 tháng" for a catalog without warranty data).
 - statements about delivery times, free shipping, payment, the shop's location, returns and the creator must match the
   shop information (P1-0, app/rag/shop_facts.py);
-- no internal product id ("HP_8D7081BC", P1-0).
+- no internal product id ("HP_8D7081BC", P1-0);
+- colours named in a sentence about colour ("có 3 màu xám, đen và xanh dương") must appear in the context, the
+  knowledge or the customer's messages (P1-5 live check: colours invented for a product without colour data).
 
 On a violation the orchestrator asks the model once more with `correction_note()`; if the second answer still
 fails, it sends `safe_answer()`: the product list from the context, without free text.
@@ -123,6 +125,7 @@ def warranty_months(text: str, anywhere: bool = False) -> set[int]:
 _SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
 
 
+_SLOGAN = re.compile(r"gia tot (?:hon|nhat)")
 _FREE_SHIP_PHRASE = re.compile(r"freeship|mien phi (?:van chuyen|giao hang|ship)")
 _HOTLINE = re.compile(r"\bhotline\b")
 
@@ -153,8 +156,8 @@ def promises(answer: str, shop_info: str = "") -> list[str]:
                     continue  # "em chưa gửi ảnh được", "em không giữ hàng được"
                 if kind != "discount" and _HANDOVER.search(text):
                     continue  # "nhắn 'gặp nhân viên' để nhân viên gửi ảnh"
-                if shop and fold(m.group(0)) in shop:
-                    continue  # the shop information says so
+                if shop and fold(m.group(0)) in shop and not _SLOGAN.fullmatch(fold(m.group(0))):
+                    continue  # the shop information says so (not its slogan "giá tốt nhất trong tầm chất lượng")
                 if kind == "discount" and facts.free_ship and _FREE_SHIP_PHRASE.fullmatch(fold(m.group(0))):
                     continue  # free shipping: checked against the shop information by service_claims()
                 found.append(kind)
@@ -238,6 +241,7 @@ class GuardReport:
     unpriced: list[str] = field(default_factory=list)  # products named without their price (soft, P0.6-6)
     service: list[str] = field(default_factory=list)  # shop statements the shop information does not support (P1-0)
     internal_ids: list[str] = field(default_factory=list)  # "HP_8D7081BC" shown to the customer (P1-0)
+    colors: list[str] = field(default_factory=list)  # colour names no source mentions (P1-5)
 
     @property
     def ok(self) -> bool:
@@ -248,7 +252,7 @@ class GuardReport:
         pairs = (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english), ("promise", self.promises),
                  ("comparison", self.comparisons), ("length", self.words), ("warranty", self.bad_warranty),
                  ("contact", self.contact), ("noprice", self.unpriced), ("service", self.service),
-                 ("internal_id", self.internal_ids))
+                 ("internal_id", self.internal_ids), ("color", self.colors))
         return [k for k, v in pairs if v]
 
     def problems(self) -> list[str]:
@@ -269,6 +273,10 @@ class GuardReport:
             out.append("thông tin về shop sai so với THÔNG TIN CỬA HÀNG (" + "; ".join(self.service) + ")")
         if self.internal_ids:
             out.append("có mã nội bộ " + ", ".join(self.internal_ids) + ": gọi sản phẩm bằng tên, không đưa mã")
+        if self.colors:
+            out.append("nêu màu không có trong dữ liệu (" + ", ".join(self.colors) + "): chỉ nói màu đúng như dòng "
+                       "\"Màu sắc\" của mẫu; không có dòng đó thì nói em chưa có thông tin màu của mẫu này, mời khách "
+                       "xem ảnh ở link hoặc nhắn \"gặp nhân viên\"")
         if self.unpriced:
             out.append("thiếu giá của mẫu " + ", ".join(self.unpriced) + ": ghi giá đúng như danh sách sản phẩm")
         if self.words:
@@ -301,6 +309,28 @@ def english_words(text: str, vocabulary: Iterable[str] = ()) -> list[str]:
 
 INTERNAL_ID = re.compile(r"\bHP_[A-Z0-9][A-Z0-9_-]*\b")
 
+# colour names, longest first; the ambiguous ones ("cam kết", "be", "kem") only right after "màu"
+COLORS = ("xanh dương", "xanh lá", "xanh navy", "xanh than", "xanh rêu", "xanh mint", "xanh ngọc", "xanh lam",
+          "xanh da trời", "đen", "trắng", "xám", "đỏ", "hồng", "vàng", "tím", "nâu", "xanh", "navy")
+_AMBIGUOUS_COLORS = ("cam", "be", "kem", "ghi", "bạc", "rêu", "mint")
+_COLOR_RE = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, COLORS)) + r"|(?<=màu )(?:"
+                       + "|".join(_AMBIGUOUS_COLORS) + r"))(?!\w)")
+
+
+def unsourced_colors(answer: str, sources: str) -> list[str]:
+    """Colour names in sentences about colour that no source mentions."""
+    known = (sources or "").lower()
+    found = []
+    for sentence in _SENTENCE.findall(answer or ""):
+        low = sentence.lower()
+        if "màu" not in low:
+            continue
+        for m in _COLOR_RE.finditer(low):
+            color = m.group(1)
+            if not re.search(rf"(?<!\w){re.escape(color)}(?!\w)", known) and color not in found:
+                found.append(color)
+    return found
+
 
 class AnswerGuard:
     def __init__(self, shop_info: str = ""):
@@ -329,7 +359,8 @@ class AnswerGuard:
                            check_claims(answer, compute_facts(products)), words if words > MAX_WORDS else 0,
                            bad_warranty, invented_contact(answer, self.shop_info), unpriced_mentions(answer, products),
                            service_claims(answer, self.shop_facts, customer_texts[-1] if customer_texts else ""),
-                           INTERNAL_ID.findall(answer or ""))
+                           INTERNAL_ID.findall(answer or ""),
+                           unsourced_colors(answer, context + "\n" + customer + "\n" + self.shop_info))
 
 
 def correction_note(report: GuardReport) -> str:

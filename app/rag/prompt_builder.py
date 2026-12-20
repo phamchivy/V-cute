@@ -10,6 +10,7 @@ from app.rag.query_parser import FILTER_LABELS, SORT_FIRST, SORT_LABELS
 from app.rag.retriever import RetrievedProduct, SearchResult
 
 SECTION = "[PRODUCT_RECOMMENDATION]"
+JSON_SECTION = "[PRODUCT_RECOMMENDATION_JSON]"  # structured answers (P1-5)
 NO_PRODUCTS = "(Không tìm thấy sản phẩm nào khớp trong kho dữ liệu của shop.)"
 NO_PRODUCTS_TURN = "(Lượt này không giới thiệu sản phẩm.)"
 DEFAULT_INSTRUCTIONS = ("- Giới thiệu tối đa 3 sản phẩm phù hợp nhất, trả lời đúng câu khách hỏi; chỉ hỏi lại khi cần.")
@@ -114,12 +115,15 @@ class PromptBuilder:
             self.system_prompt += f"\n\n{SHOP_INFO_HEADER}\n{self.shop_info}"
         templates = (prompts_dir / "query_templates.txt").read_text(encoding="utf-8")
         self.template = _load_section(templates, SECTION)
+        self.json_template = _load_section(templates, JSON_SECTION) if JSON_SECTION in templates else ""
 
     @staticmethod
     def format_products(products: Sequence[RetrievedProduct], note: str = "", facts: str = "",
-                        no_products: str = NO_PRODUCTS) -> str:
+                        no_products: str = NO_PRODUCTS, labels: bool = False) -> str:
+        """`labels`: candidate codes [P1], [P2] ... for structured answers instead of "Sản phẩm 1:"."""
+        head = (lambda i: f"[P{i}]") if labels else (lambda i: f"Sản phẩm {i}:")
         body = (
-            "\n\n".join(f"Sản phẩm {i}:\n{p.document}" for i, p in enumerate(products, 1))
+            "\n\n".join(f"{head(i)}\n{p.document}" for i, p in enumerate(products, 1))
             if products else no_products
         )
         if facts and products:
@@ -137,7 +141,10 @@ class PromptBuilder:
         instructions: str = "",
         with_products: bool = True,
         extra_system: str = "",
+        structured: bool = False,
     ) -> list[Message]:
+        """`structured`: ask for the JSON answer of P1-5 (app/rag/structured.py), when the templates have it."""
+        structured = structured and bool(self.json_template)
         system = f"{self.system_prompt}\n\n{extra_system}" if extra_system else self.system_prompt
         messages: list[Message] = [{"role": "system", "content": system}]
         for role, text in history:
@@ -145,10 +152,11 @@ class PromptBuilder:
                 # staff replies are labelled so the model does not take over the staff persona
                 content = f"{STAFF_PREFIX} {text}" if role == "staff" else text
                 messages.append({"role": ROLE_MAP[role], "content": content})
-        user = self.template.format(
+        template = self.json_template if structured else self.template
+        user = template.format(
             system_prompt="",  # older templates had this placeholder; the system prompt now has its own message
             retrieved_products=self.format_products(products, note, facts,
-                                                    NO_PRODUCTS if with_products else NO_PRODUCTS_TURN),
+                                                    NO_PRODUCTS if with_products else NO_PRODUCTS_TURN, structured),
             user_question=question,
             address=address,
             turn_instructions=instructions or DEFAULT_INSTRUCTIONS,

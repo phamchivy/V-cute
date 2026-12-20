@@ -158,6 +158,9 @@ def trip_sizes(days: Optional[int]) -> tuple[float, ...]:
     return TRIP_SHORT if days <= 3 else TRIP_WEEK if days <= 7 else TRIP_LONG
 
 
+ADULT_PURPOSES = ("du hoc", "cong tac")
+
+
 def _first(patterns: dict[str, str], t: str) -> str:
     return next((key for key, pattern in patterns.items() if re.search(pattern, t)), "")
 
@@ -170,6 +173,8 @@ def extract_profile(text: str) -> dict[str, Any]:
         value = _first(patterns, t)
         if value:
             out[name] = value
+    if out.get("user") == "tre em" and out.get("purpose") in ADULT_PURPOSES:
+        del out["user"]  # "vali cho con gái đi du học": a grown-up child, not a kids' suitcase (P1-5 live check)
     days = trip_days(text)
     if days is not None:
         out["trip_days"] = days
@@ -331,6 +336,8 @@ def apply_slots(state: ConversationState, turn: TurnUpdate, slots: dict[str, Any
     parsed = turn.parsed
     for name in ("purpose", "carry", "user", "brand", "priorities"):
         if name in slots and state.set_at.get(name) != now:
+            if name == "user" and slots[name] == "tre em" and state.profile.get("purpose") in ADULT_PURPOSES:
+                continue  # "vali cho con gái đi du học": the model read "con" as a child (live check, P1-5)
             state.profile[name] = slots[name]
             state.set_at[name] = now
     # no material from the model: it is a hard filter, and the model copied the material of the product just shown

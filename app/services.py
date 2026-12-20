@@ -155,6 +155,7 @@ def build_services(
         top_k=models["retrieval"].get("top_k", 4),
         router=router,
         knowledge=Knowledge.load(settings.knowledge_dir),
+        structured=(settings.llm_answer_format or models["llm"].get("answer_format", "text")) == "json",
     )
     services = Services(settings=settings, store=store, client=client, retriever=retriever, llm=llm,
                         orchestrator=orchestrator, handler=handler)

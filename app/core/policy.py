@@ -46,6 +46,7 @@ class Plan:
     budget_cap: str = ""  # low | mid: premium materials are dropped from the candidates
     knowledge: list[str] = field(default_factory=list)  # knowledge topics for the prompt (P1-4)
     assumption: str = ""
+    show_all: bool = False  # a complete, short search result: every product is presented (widen_for_complete)
 
     def instruction_text(self) -> str:
         return "\n".join(f"- {line}" for line in self.instructions)
@@ -164,8 +165,8 @@ def adults_first(products: Sequence[Any], state: ConversationState) -> list[Any]
 def priorities_first(products: Sequence[Any], state: ConversationState) -> list[Any]:
     """Stable rerank by the customer's stated priority. "sợ vỡ" → PC / ABS + PC / aluminium first, fabric last
     (live check: a worry about breaking still got the fabric suitcase first)."""
-    if "chong vo" not in (state.profile.get("priorities") or ()):
-        return list(products)
+    if not {"chong vo", "ben"} & set(state.profile.get("priorities") or ()):
+        return list(products)  # "bền nhất" ranks the same way: PC / aluminium before fabric
 
     def rank(p: Any) -> int:
         materials = set(p.metadata.get("materials") or ())
@@ -178,6 +179,31 @@ def priorities_first(products: Sequence[Any], state: ConversationState) -> list[
         return 2
 
     return sorted(products, key=rank)
+
+
+_MORE = re.compile(r"\b(?:them|khac|nua)\b")
+
+
+def new_first(products: Sequence[Any], state: ConversationState, question: str) -> list[Any]:
+    """"xem thêm vài mẫu", "mẫu khác": products already shown go last (live check: "xem thêm" showed the same
+    suitcase again)."""
+    if not state.shown or not _MORE.search(fold(question)):
+        return list(products)
+    shown = set(state.shown)
+    return sorted(products, key=lambda p: bool(shown & {p.id, *getattr(p, "product_ids", ())}))
+
+
+def widen_for_complete(plan: Plan, result: Any, parsed: Any) -> None:
+    """"Balo nào dưới 400k?" and the catalog has exactly 2: show both (the customer asked by a filter, the answer
+    is short and complete). Only for a search whose filters came from this message."""
+    n = len(getattr(result, "products", ()) or ())
+    if (plan.products != "search" or not getattr(result, "complete", False) or not getattr(result, "filtered", False)
+            or not 1 < n <= 3 or plan.clarify):
+        return
+    if parsed is None or not (parsed.price_max or parsed.price_min or parsed.colors or parsed.features):
+        return
+    plan.max_products, plan.show_all = max(plan.max_products, n), True
+    plan.instructions.append(f"Kết quả tra cứu đầy đủ chỉ có {n} mẫu đúng yêu cầu: giới thiệu đủ {n} mẫu này.")
 
 
 # -- the policy ---------------------------------------------------------------------------------------------------
@@ -234,7 +260,7 @@ def _decide(u: Understanding, state: ConversationState, turn: TurnUpdate, *, add
         elif intent == "discount":
             plan.handoff_offer = True
             lines.append("Em chưa có thông tin khuyến mãi, không hứa giảm giá; mời khách nhắn \"gặp nhân viên\" để "
-                         "nhân viên báo giá tốt nhất. Không giới thiệu sản phẩm.")
+                         "nhân viên báo giá cụ thể. Không giới thiệu sản phẩm.")
         elif intent == "complaint":
             lines.append("Khách chưa hài lòng với câu trả lời trước: xin lỗi ngắn gọn, nói lại em hiểu khách đang "
                          "cần gì (theo NHU CẦU KHÁCH ĐÃ NÓI và tin nhắn trước), rồi hỏi đúng một câu để làm rõ. "
