@@ -96,6 +96,8 @@ def group_document(items: list[CatalogItem]) -> str:
     products = [i.product for i in items]
     common = [f for f in first.features if all(f in p.features for p in products)]
     lines = [f"Tên sản phẩm: {items[0].family_name} (có {len(items)} size)"]
+    if first.kind_label() and all(p.kind_label() == first.kind_label() for p in products):
+        lines.append(f"Loại: {first.kind_label()}")
     if first.category:
         lines.append(f"Danh mục: {first.category}")
     if first.brand:
@@ -128,7 +130,8 @@ def group_document(items: list[CatalogItem]) -> str:
             parts.append("Tính năng riêng: " + ", ".join(extra))
         if p.url:
             parts.append(f"Link: {p.url}")
-        lines.append(f"- {p.size or p.name} (mã {p.id}): " + "; ".join(parts))
+        # no internal id here: the model copied "HP_8D7081BC" to a customer (Phase F)
+        lines.append(f"- {p.size or p.name}: " + "; ".join(parts))
     if first.warranty:
         lines.append(f"Bảo hành: {first.warranty}")
     if first.description:

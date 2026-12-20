@@ -15,7 +15,8 @@ def test_build_messages_with_history_and_products():
     last = msgs[-1]
     assert last["role"] == "user"
     assert "cái đó giá bao nhiêu?" in last["content"]
-    assert "Sản phẩm 1 (mã HP-2103-20)" in last["content"] and "1.190.000đ" in last["content"]
+    assert "Sản phẩm 1:\nTên sản phẩm: Vali A" in last["content"] and "1.190.000đ" in last["content"]
+    assert "HP-2103-20" not in last["content"]  # no internal ids in the prompt (P1-0)
     assert "{" not in last["content"]  # all placeholders filled
 
 

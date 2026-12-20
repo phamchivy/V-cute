@@ -55,8 +55,8 @@ def test_size_variants_are_grouped(retriever):
     assert tk.variant_ids == ("TK-301-20", "TK-301-24", "TK-301-28")
     doc = tk.document
     assert doc.startswith("Tên sản phẩm: Vali vải TravelKing 301 (có 3 size)")
-    assert "- 20 inch (mã TK-301-20): Vali cabin; Giá: 890.000đ" in doc
-    assert "- 28 inch (mã TK-301-28): Vali ký gửi; Giá: 1.290.000đ" in doc and "Trọng lượng: 4.2 kg" in doc
+    assert "- 20 inch: Vali cabin; Giá: 890.000đ" in doc and "TK-301-20" not in doc  # no internal ids (P1-0)
+    assert "- 28 inch: Vali ký gửi; Giá: 1.290.000đ" in doc and "Trọng lượng: 4.2 kg" in doc
     assert "Tính năng riêng: Ngăn trước đựng laptop 14 inch" in doc  # only the 20 inch has it
 
 

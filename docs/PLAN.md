@@ -212,9 +212,9 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 6. Wrong identity: bot says it is staff of "Hùng Phát"; the Page is **Vali giá tốt**, a seller of genuine Hùng Phát products.
 
 ## P1-0 Identity, shop info, data hygiene
-- [ ] Copy `shop_info.md` to `config/shop_info.md`; activate the P0.6-5 loader. Persona: "V-Cute, trợ lý tư vấn của shop Vali giá tốt" (genuine Hùng Phát products). Creator/manager name only when asked.
-- [ ] Shop facts (address, hotline, hours, shipping times, free ship HN, COD, warranty, wholesale) are answerable; everything marked "(chưa có)" → say not available + offer staff. Guard: contact info, shipping times/fees, payment and warranty statements must match `shop_info` or product data.
-- [ ] Data fixes: never show internal ids (`HP_…`) in names; audit material/category labels (aluminium frame vs "KN nhựa PC", fabric lines mislabelled) from `site_category` + name + material; one canonical display name per line; report what was changed.
+- [x] Copy `shop_info.md` to `config/shop_info.md`; activate the P0.6-5 loader. Persona: "V-Cute, trợ lý tư vấn của shop Vali giá tốt" (genuine Hùng Phát products). Creator/manager name only when asked.
+- [x] Shop facts (address, hotline, hours, shipping times, free ship HN, COD, warranty, wholesale) are answerable; everything marked "(chưa có)" → say not available + offer staff. Guard: contact info, shipping times/fees, payment and warranty statements must match `shop_info` or product data.
+- [x] Data fixes: never show internal ids (`HP_…`) in names; audit material/category labels (aluminium frame vs "KN nhựa PC", fabric lines mislabelled) from `site_category` + name + material; one canonical display name per line; report what was changed.
 
 ## P1-1 Conversation state
 - [ ] Per-sender state in SQLite (JSON column or table): `profile` slots — purpose (du lịch/công tác/đi học/du học), trip_days, carry (xách tay/ký gửi), size, material, budget, colours, brand, user (người lớn/trẻ em), priorities (bền/nhẹ/rẻ/chống vỡ/đẹp); `topic` (category being discussed); `shown` (ordered product ids last shown); `focus` (product under discussion); `turn_count`; `clarify_count`.

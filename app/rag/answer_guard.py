@@ -11,6 +11,9 @@
   "Số 123 Đường ABC, Quận XYZ");
 - every warranty length ("bảo hành 2 năm", "12 tháng") must be a warranty of a product in the context or in the shop
   information (P0.6-6: the model invented "bảo hành 12 tháng" for a catalog without warranty data).
+- statements about delivery times, free shipping, payment, the shop's location, returns and the creator must match the
+  shop information (P1-0, app/rag/shop_facts.py);
+- no internal product id ("HP_8D7081BC", P1-0).
 
 On a violation the orchestrator asks the model once more with `correction_note()`; if the second answer still
 fails, it sends `safe_answer()`: the product list from the context, without free text.
@@ -28,6 +31,7 @@ from app.rag.comparison import check_claims, compute_facts
 from app.rag.persona import MAX_WORDS, word_count
 from app.rag.query_parser import price_amounts
 from app.rag.retriever import RetrievedProduct, SearchResult
+from app.rag.shop_facts import ShopFacts, fold_lines, service_claims
 
 KNOWLEDGE_SIZES = {18.0, 20.0, 24.0, 28.0}  # the general size advice in config/prompts/system_prompt.txt
 LOANWORDS = {
@@ -119,14 +123,27 @@ def warranty_months(text: str, anywhere: bool = False) -> set[int]:
 _SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
 
 
+_FREE_SHIP_PHRASE = re.compile(r"freeship|mien phi (?:van chuyen|giao hang|ship)")
+_HOTLINE = re.compile(r"\bhotline\b")
+
+
 def promises(answer: str, shop_info: str = "") -> list[str]:
-    """Kinds of promises in `answer` that V-Cute cannot keep (see PROMISES)."""
-    shop = fold(shop_info)
+    """Kinds of promises in `answer` that V-Cute cannot keep (see PROMISES).
+
+    With shop information, delivery times and free shipping are checked against it by `service_claims()` instead,
+    and pointing the customer to the shop's hotline is not a promise to call."""
+    # what the shop information affirms: a line marked "(chưa có)" ("Ảnh: (chưa có) → nhân viên gửi ảnh") does not
+    shop = "\n".join(line for line in fold_lines(shop_info) if "(chua co)" not in line)
+    facts = ShopFacts.parse(shop_info)
     found: list[str] = []
     for sentence in _SENTENCE.findall(answer or ""):
         low, folded = sentence.lower(), fold(sentence)
         for kind, _, pattern, folded_pattern in PROMISES:
             if kind in found:
+                continue
+            if kind == "shipping" and facts.durations:
+                continue
+            if kind == "call" and _HOTLINE.search(folded) and not invented_contact(sentence, shop_info):
                 continue
             hits = [(m, low) for m in re.finditer(pattern, low)]
             if folded_pattern:
@@ -138,6 +155,8 @@ def promises(answer: str, shop_info: str = "") -> list[str]:
                     continue  # "nhắn 'gặp nhân viên' để nhân viên gửi ảnh"
                 if shop and fold(m.group(0)) in shop:
                     continue  # the shop information says so
+                if kind == "discount" and facts.free_ship and _FREE_SHIP_PHRASE.fullmatch(fold(m.group(0))):
+                    continue  # free shipping: checked against the shop information by service_claims()
                 found.append(kind)
                 break
     return found
@@ -216,6 +235,8 @@ class GuardReport:
     bad_warranty: list[int] = field(default_factory=list)  # warranty lengths (months) not in the data (P0.6-6)
     contact: list[str] = field(default_factory=list)  # phone / address / e-mail not in the shop information (P0.6-6)
     unpriced: list[str] = field(default_factory=list)  # products named without their price (soft, P0.6-6)
+    service: list[str] = field(default_factory=list)  # shop statements the shop information does not support (P1-0)
+    internal_ids: list[str] = field(default_factory=list)  # "HP_8D7081BC" shown to the customer (P1-0)
 
     @property
     def ok(self) -> bool:
@@ -225,7 +246,8 @@ class GuardReport:
     def kinds(self) -> list[str]:
         pairs = (("price", self.bad_prices), ("size", self.bad_sizes), ("english", self.english), ("promise", self.promises),
                  ("comparison", self.comparisons), ("length", self.words), ("warranty", self.bad_warranty),
-                 ("contact", self.contact), ("noprice", self.unpriced))
+                 ("contact", self.contact), ("noprice", self.unpriced), ("service", self.service),
+                 ("internal_id", self.internal_ids))
         return [k for k, v in pairs if v]
 
     def problems(self) -> list[str]:
@@ -242,6 +264,10 @@ class GuardReport:
         if self.contact:
             out.append("tự đặt ra địa chỉ hoặc số điện thoại của shop (" + "; ".join(self.contact) + "): em chưa có thông "
                        "tin đó, hãy nói thật và mời khách nhắn \"gặp nhân viên\"")
+        if self.service:
+            out.append("thông tin về shop sai so với THÔNG TIN CỬA HÀNG (" + "; ".join(self.service) + ")")
+        if self.internal_ids:
+            out.append("có mã nội bộ " + ", ".join(self.internal_ids) + ": gọi sản phẩm bằng tên, không đưa mã")
         if self.unpriced:
             out.append("thiếu giá của mẫu " + ", ".join(self.unpriced) + ": ghi giá đúng như danh sách sản phẩm")
         if self.words:
@@ -272,9 +298,13 @@ def english_words(text: str, vocabulary: Iterable[str] = ()) -> list[str]:
     return out
 
 
+INTERNAL_ID = re.compile(r"\bHP_[A-Z0-9][A-Z0-9_-]*\b")
+
+
 class AnswerGuard:
     def __init__(self, shop_info: str = ""):
         self.shop_info = shop_info
+        self.shop_facts = ShopFacts.parse(shop_info)
 
     def check(self, answer: str, products: Sequence[RetrievedProduct], customer_texts: Sequence[str] = ()) -> GuardReport:
         context = "\n".join(p.document for p in products)
@@ -293,14 +323,17 @@ class AnswerGuard:
         bad_warranty = sorted(m for m in warranty_months(answer) if m not in known)
         return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary), promises(answer, self.shop_info),
                            check_claims(answer, compute_facts(products)), words if words > MAX_WORDS else 0,
-                           bad_warranty, invented_contact(answer, self.shop_info), unpriced_mentions(answer, products))
+                           bad_warranty, invented_contact(answer, self.shop_info), unpriced_mentions(answer, products),
+                           service_claims(answer, self.shop_facts, customer_texts[-1] if customer_texts else ""),
+                           INTERNAL_ID.findall(answer or ""))
 
 
 def correction_note(report: GuardReport) -> str:
     return (
         "Câu trả lời vừa rồi có lỗi: " + "; ".join(report.problems()) + ". "
         "Hãy viết lại câu trả lời cho khách: chỉ dùng đúng giá và size có trong danh sách sản phẩm, "
-        "không dùng từ tiếng Anh, không tự nêu thời gian bảo hành ngoài dữ liệu, không hứa gửi ảnh, giảm giá, nhận/giữ đơn, gọi điện, còn hàng hay thời gian giao "
+        "không dùng từ tiếng Anh, không tự nêu thời gian bảo hành ngoài dữ liệu, thông tin về shop (giao hàng, phí ship, "
+        "thanh toán, địa chỉ, đổi trả) chỉ đúng như THÔNG TIN CỬA HÀNG, không hứa gửi ảnh, giảm giá, nhận/giữ đơn, gọi điện, còn hàng hay thời gian giao "
         "(việc đó nhân viên làm: mời khách nhắn \"gặp nhân viên\"), so sánh đúng theo phần SỰ THẬT SO SÁNH, "
         "giữ đúng các quy tắc xưng hô và trình bày."
     )

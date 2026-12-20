@@ -32,6 +32,8 @@ _TEENCODE = {
 _TEENCODE_RE = re.compile(r"(?<!\w)(" + "|".join(map(re.escape, _TEENCODE)) + r")(?!\w)", re.IGNORECASE)
 _PET_NAMES = re.compile(r"\b(?:khách iu|khách yêu|bạn iu|bạn yêu)\b", re.IGNORECASE)
 _NAME_NE = re.compile(r"\b(V-?CUTE)\s+nè\b", re.IGNORECASE)  # "em là V-Cute nè" -> "em là V-Cute"
+# internal product ids ("HP_8D7081BC", "mã HP_TVK8090_V1"): never for customers (P1-0)
+_INTERNAL_ID = re.compile(r"\s*\(?\b(?:mã\s+)?HP_[A-Z0-9][A-Z0-9_-]*\b\)?", re.IGNORECASE)
 # prompt wording the model sometimes copies to the customer (P0.6-4, q40: "Dạ khác yêu cầu của anh/chị ở chỗ ...")
 _LEAK_DIFF = re.compile(
     r"(?:\bdạ,?\s+)?(?:(?:mẫu|các mẫu|sản phẩm) (?:này|đó|trên) )?khác (?:với )?(?:yêu cầu|nhu cầu)(?: của [\w/]+)?"
@@ -213,6 +215,7 @@ def tidy(text: str, address: str = DEFAULT_ADDRESS, max_emoji: int = MAX_EMOJI) 
     text = _TEENCODE_RE.sub(lambda m: keep_case(m.group(1), _TEENCODE[m.group(1).lower()]), text)
     text = _PET_NAMES.sub(lambda m: keep_case(m.group(0), address), text)
     text = _NAME_NE.sub("V-Cute", text)
+    text = _INTERNAL_ID.sub("", text)
     text = _LEAK_DIFF.sub(lambda m: _sentence_case(text, m.start(), "điểm khác là "), text)
     text = _LEAK_LOOKUP.sub(lambda m: _sentence_case(text, m.start(), m.group(1)) or m.group(1), text)
     text = text.replace("~", "")

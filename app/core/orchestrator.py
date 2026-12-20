@@ -42,8 +42,8 @@ ATTACHMENT_TEXT = (
     'sản phẩm cần tìm nha (ví dụ: "vali nhựa 24 inch dưới 1,5 triệu").'
 )
 WELCOME_TEXT = (
-    "Dạ em chào anh/chị, em là V-Cute của Hùng Phát ạ 🧳 Em tư vấn vali, balo, túi xách. "
-    "Anh/chị đang tìm sản phẩm gì ạ?"
+    "Dạ em chào anh/chị, em là V-Cute, trợ lý tư vấn của shop Vali giá tốt ạ 🧳 Em tư vấn vali, balo, túi xách "
+    "chính hãng Hùng Phát. Anh/chị đang tìm sản phẩm gì ạ?"
 )
 QUICK_REPLIES = [
     {"content_type": "text", "title": "Vali 20 inch", "payload": "VALI_20"},
@@ -298,7 +298,7 @@ class Orchestrator:
             answer.text = trim_words(text) if report.words else text
             answer.guard = "trimmed" if report.words else "ok"
         else:
-            handoff = bool({"promise", "contact", "warranty"} & set(report.kinds))
+            handoff = bool({"promise", "contact", "warranty", "service"} & set(report.kinds))
             answer.text, answer.guard = safe_answer(result.products, address, result, handoff=handoff), "template"
 
     def _polish(self, raw: str, address: str, names: list[str]) -> str:

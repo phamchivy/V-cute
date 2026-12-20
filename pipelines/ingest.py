@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Protocol, Sequence
 
 from app.config import get_settings
+from app.data.hygiene import clean_products
 from app.data.schema import INDEX_SCHEMA_VERSION, Product, load_products
 from app.logging_setup import setup_logging
 from app.rag.chroma_retriever import open_client
@@ -73,13 +74,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--data", default=str(settings.data_path), help="product file (json or csv)")
     parser.add_argument("--chroma", default=str(settings.chroma_path), help="Chroma directory")
     parser.add_argument("--collection", default=models["retrieval"]["collection"])
+    parser.add_argument("--audit", action="store_true", help="print the catalog clean-up changes and exit")
     args = parser.parse_args(argv)
 
     setup_logging(settings.log_level)
     from app.rag.embedder import Embedder  # imports torch; keep out of module import
 
     t0 = time.monotonic()
-    products = load_products(args.data)
+    products, changes = clean_products(load_products(args.data))
+    if args.audit:
+        for change in changes:
+            print(change.line())
+        print(f"{len(changes)} changes in {len(products)} products")
+        return 0
+    log.info("catalog cleaned", extra={"changes": len(changes), "products": len(products)})
     emb_cfg = models.get("embedding", {})
     embedder = Embedder(
         settings.embedding_model_path,

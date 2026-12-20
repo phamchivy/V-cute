@@ -19,7 +19,7 @@ from unidecode import unidecode
 from app.data import attributes as attr
 
 # bump when the index metadata changes: the filtered retriever refuses older indexes ("re-run ingest")
-INDEX_SCHEMA_VERSION = 2
+INDEX_SCHEMA_VERSION = 3  # v3 (P1-0): "Loại" line in the document, cleaned names (app/data/hygiene.py)
 
 class Product(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -68,9 +68,32 @@ class Product(BaseModel):
             groups.add("nhom")  # "Vali Khung Nhôm TravelKing 8003": category "Vali Nhựa", material PC
         return groups
 
+    def kind_label(self) -> str:
+        """What the product is, stated plainly for the model (P1-0: the bot called a fabric suitcase "khung nhôm").
+
+        Derived from the category and material groups only; '' for bags (their category says it already)."""
+        group = self.category_group()
+        mats = self.material_groups()
+        if group == "phukien":
+            return "phụ kiện vali (bán lẻ, không phải vali)"
+        if group != "vali":
+            return ""
+        if re.search(r"\bnhom nguyen khoi\b", attr.fold(f"{self.name} {self.material}")):
+            return "vali nhôm nguyên khối (vỏ bằng nhôm)"
+        shell = " + ".join(attr.MATERIAL_LABELS[m].removeprefix("nhựa ") for m in attr.PLASTICS if m in mats)
+        if "nhom" in mats:
+            return "vali khung nhôm (viền khung bằng nhôm" + (f", vỏ nhựa {shell})" if shell else ")")
+        if "vai" in mats:
+            return "vali vải (không phải vali nhựa, không có khung nhôm)"
+        if "nhua" in mats:
+            return f"vali nhựa{' ' + shell if shell else ''} (không có khung nhôm)"
+        return ""
+
     def to_document(self) -> str:
         """Vietnamese text used as retrieval document and as LLM context."""
         lines = [f"Tên sản phẩm: {self.name}"]
+        if self.kind_label():
+            lines.append(f"Loại: {self.kind_label()}")
         category = self.category + (f" - {self.subcategory}" if self.subcategory else "")
         if category:
             lines.append(f"Danh mục: {category}")

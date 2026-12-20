@@ -1,6 +1,7 @@
 """Chat messages for the LLM: system prompt + last turns + question with retrieved products."""
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Sequence
 
@@ -78,17 +79,28 @@ def _filter_note(result: SearchResult) -> str:
 
 
 SHOP_INFO_HEADER = (
-    "THÔNG TIN CỬA HÀNG (nguồn duy nhất về bảo hành, đổi trả, giao hàng, hotline, địa chỉ, khuyến mãi; "
-    "chỉ nói những gì ghi ở đây, việc gì ở đây ghi là có thì em được nói là có):"
+    "THÔNG TIN CỬA HÀNG (nguồn duy nhất về shop: địa chỉ, hotline, giờ trực, giao hàng, phí ship, thanh toán, bảo hành, "
+    "đổi trả, khuyến mãi; chỉ nói những gì ghi ở đây, việc gì ở đây ghi là có thì em được nói là có; mục ghi "
+    "\"(chưa có)\" nghĩa là EM CHƯA CÓ THÔNG TIN (không phải shop không có): nói \"em chưa có thông tin về ... ạ\" và mời "
+    "khách nhắn \"gặp nhân viên\", không nói shop có hay không có):"
 )
 
 
 def load_shop_info(path: str | Path | None) -> str:
-    """Text of config/shop_info.md, or "" when there is none (then the bot says it has no such information)."""
+    """Text of config/shop_info.md without Markdown emphasis, or "" when there is none (then the bot says it has no
+    such information). The emphasis is dropped so the model does not copy "**" into its answers."""
     if not path:
         return ""
     path = Path(path)
-    return path.read_text(encoding="utf-8").strip() if path.is_file() else ""
+    if not path.is_file():
+        return ""
+    return plain_text(path.read_text(encoding="utf-8"))
+
+
+def plain_text(markdown: str) -> str:
+    text = markdown.replace("**", "")
+    text = re.sub(r"(?<![\w*])\*([^*\n]+)\*(?![\w*])", r"\1", text)  # *italic*
+    return text.strip()
 
 
 class PromptBuilder:
@@ -104,7 +116,7 @@ class PromptBuilder:
     @staticmethod
     def format_products(products: Sequence[RetrievedProduct], note: str = "", facts: str = "") -> str:
         body = (
-            "\n\n".join(f"Sản phẩm {i} (mã {p.id}):\n{p.document}" for i, p in enumerate(products, 1))
+            "\n\n".join(f"Sản phẩm {i}:\n{p.document}" for i, p in enumerate(products, 1))
             if products else NO_PRODUCTS
         )
         if facts and products:

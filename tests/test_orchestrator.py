@@ -218,7 +218,7 @@ def test_price_question_gets_every_match_and_a_complete_note(bot):
     bot.say("Có vali nào dưới 800 nghìn không?")
     prompt = bot.llm.calls[-1][-1]["content"]
     assert "TẤT CẢ sản phẩm đúng yêu cầu (vali, giá dưới 800.000đ)" in prompt
-    assert "mã PIKA-PP-18" in prompt and "mã UZO-6101-20" in prompt and "TK-301" not in prompt
+    assert "Vali nhựa PP Pika size 18 inch" in prompt and "Vali nhựa UZO 6101" in prompt and "TravelKing 301" not in prompt
 
 
 def test_follow_up_keeps_filters_and_sorts(bot):
