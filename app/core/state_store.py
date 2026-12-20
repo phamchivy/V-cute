@@ -4,6 +4,7 @@ Single process (gunicorn -w 1): one connection shared by the worker threads, ser
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -29,6 +30,11 @@ CREATE TABLE IF NOT EXISTS senders (
 CREATE TABLE IF NOT EXISTS processed_mids (
     mid TEXT PRIMARY KEY,
     ts  REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS conversation_state (  -- P1-1: app/core/conversation.py, one JSON document per sender
+    sender  TEXT PRIMARY KEY,
+    data    TEXT NOT NULL,
+    updated REAL NOT NULL
 );
 """
 
@@ -107,6 +113,32 @@ class StateStore:
 
     def set_address(self, sender: str, address: str) -> None:
         self._upsert(sender, "address = ?", (address or None,))
+
+    # -- conversation state (P1-1) ---------------------------------------------
+    def get_state(self, sender: str) -> dict:
+        """The sender's conversation state as saved by `save_state` ({} when none or unreadable)."""
+        with self._lock:
+            row = self._conn.execute("SELECT data FROM conversation_state WHERE sender = ?", (sender,)).fetchone()
+        if not row:
+            return {}
+        try:
+            data = json.loads(row[0])
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def save_state(self, sender: str, data: dict) -> None:
+        text = json.dumps(data, ensure_ascii=False)
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO conversation_state(sender, data, updated) VALUES (?, ?, ?) "
+                "ON CONFLICT(sender) DO UPDATE SET data = excluded.data, updated = excluded.updated",
+                (sender, text, self._clock()),
+            )
+
+    def reset_state(self, sender: str) -> None:
+        with self._lock:
+            self._conn.execute("DELETE FROM conversation_state WHERE sender = ?", (sender,))
 
     def resume(self, sender: str) -> None:
         self._upsert(sender, "bot_enabled = 1, paused_until = NULL", ())

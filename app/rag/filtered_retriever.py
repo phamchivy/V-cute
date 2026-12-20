@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 import threading
 import time
 from dataclasses import dataclass, replace
@@ -226,26 +227,7 @@ class FilteredRetriever(Retriever):
             families.setdefault(items[i].family, []).append(i)
         ranked = sorted(families.values(), key=lambda members: self._rank_key(members, items, sims, c, relaxed))
 
-        out = []
-        for members in ranked[:k]:
-            members = sorted(members, key=lambda i: (items[i].size_inch or 0, items[i].price or 0))
-            group = [items[i] for i in members]
-            single = len(group) == 1
-            out.append(RetrievedProduct(
-                id=group[0].product.id if single else group[0].family,
-                name=group[0].product.name if single else group[0].family_name,
-                score=float(max(sims[i] for i in members)),
-                document=group_document(group),
-                metadata={
-                    "family": group[0].family,
-                    "category": group[0].category,
-                    "variants": [{"id": i.product.id, "name": i.product.name, "price": i.price,
-                                  "size_inch": i.size_inch, "weight_kg": i.weight_kg, "family_name": i.family_name,
-                                  "material": "vai" if "vai" in i.materials else "nhua" if "nhua" in i.materials else ""}
-                                 for i in group],
-                },
-                variant_ids=tuple(item.product.id for item in group),
-            ))
+        out = [self._entry(members, items, sims) for members in ranked[:k]]
         return SearchResult(
             out,
             constraints=c,
@@ -256,6 +238,46 @@ class FilteredRetriever(Retriever):
             embed_ms=embed_ms,
             unpriced=unpriced,
         )
+
+    @staticmethod
+    def _entry(members: list[int], items: list[CatalogItem], sims: Optional[np.ndarray] = None) -> RetrievedProduct:
+        members = sorted(members, key=lambda i: (items[i].size_inch or 0, items[i].price or 0))
+        group = [items[i] for i in members]
+        single = len(group) == 1
+        return RetrievedProduct(
+            id=group[0].product.id if single else group[0].family,
+            name=group[0].product.name if single else group[0].family_name,
+            score=float(max(sims[i] for i in members)) if sims is not None else 1.0,
+            document=group_document(group),
+            metadata={
+                "family": group[0].family,
+                "category": group[0].category,
+                "variants": [{"id": i.product.id, "name": i.product.name, "price": i.price,
+                              "size_inch": i.size_inch, "weight_kg": i.weight_kg, "family_name": i.family_name,
+                              "material": "vai" if "vai" in i.materials else "nhua" if "nhua" in i.materials else ""}
+                             for i in group],
+            },
+            variant_ids=tuple(item.product.id for item in group),
+        )
+
+    # -- lookups for referents (P1-1) ---------------------------------------------------------------------
+    def get(self, product_id: str) -> Optional[RetrievedProduct]:
+        """The catalog entry (whole product line) of a product or family id, or None."""
+        items = self._load()
+        hit = next((item.family for item in items if product_id in (item.family, item.product.id)), None)
+        if hit is None:
+            return None
+        return self._entry([i for i, item in enumerate(items) if item.family == hit], items)
+
+    def find_code(self, code: str, category: Optional[str] = None) -> list[RetrievedProduct]:
+        """Product lines whose name contains the model number `code` ("620", "M602"), optionally in one category."""
+        items = self._load()
+        pattern = re.compile(rf"(?<![\w-]){re.escape(attr.fold(code))}(?![\w])")
+        families: dict[str, list[int]] = {}
+        for i, item in enumerate(items):
+            if pattern.search(attr.fold(item.family_name)) and (not category or item.category == category):
+                families.setdefault(item.family, []).append(i)
+        return [self._entry(members, items) for members in families.values()]
 
     @staticmethod
     def _relax(items: list[CatalogItem], c: QueryConstraints, active: set[str]) -> tuple[list[int], tuple[str, ...]]:

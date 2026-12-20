@@ -367,3 +367,46 @@ def test_relaxed_note_reads_naturally(bot):
     prompt = bot.llm.calls[-1][-1]["content"]
     assert "Dạ shop chưa có vali 32 inch ạ, size lớn nhất bên em là 28 inch nè" in prompt
     assert "nói rõ nó khác yêu cầu ở điểm nào" not in prompt
+
+
+# -- P1-1: conversation state -------------------------------------------------------------------------------------
+def _products_in(prompt):
+    return re.findall(r"^Sản phẩm \d+:", prompt, re.M)
+
+
+def test_referent_answers_about_the_product_shown(bot):
+    bot.say("vali UZO 6101")
+    state = bot.services.store.get_state(CUSTOMER)
+    assert state["shown"] and state["focus"] == "UZO-6101"
+    bot.say("cái đó bảo hành bao lâu?")
+    prompt = bot.llm.calls[-1][-1]["content"]
+    assert "KHÁCH ĐANG HỎI VỀ SẢN PHẨM: Vali nhựa UZO 6101" in prompt and len(_products_in(prompt)) == 1
+
+
+def test_model_number_is_looked_up_in_the_catalog(bot):
+    bot.say("vali 2103 có những màu gì")
+    prompt = bot.llm.calls[-1][-1]["content"]
+    assert "KHÁCH ĐANG HỎI VỀ SẢN PHẨM: Vali nhựa Hùng Phát 2103" in prompt and len(_products_in(prompt)) == 1
+
+
+def test_compare_two_model_numbers(bot):
+    bot.say("so sánh 2103 với 6101")
+    prompt = bot.llm.calls[-1][-1]["content"]
+    assert "KHÁCH ĐANG HỎI VỀ CÁC SẢN PHẨM: Vali nhựa Hùng Phát 2103, Vali nhựa UZO 6101" in prompt
+
+
+def test_missing_colour_is_not_repeated_on_later_turns(bot):
+    bot.say("vali nhựa 20 inch")
+    bot.say("có màu tím không")
+    assert "KHÔNG có sản phẩm nào đúng yêu cầu (vali nhựa, size 20 inch, màu tím)" in bot.llm.calls[-1][-1]["content"]
+    bot.say("shop ở đâu vậy")
+    notes = bot.llm.calls[-1][-1]["content"].split("Sản phẩm 1:")[0]
+    assert "tím" not in notes and "KHÔNG có" not in notes
+
+
+def test_trip_length_after_explicit_size(bot):
+    bot.say("vali vải 28 inch")
+    bot.say("đi du lịch 1 tuần nên mua size nào")
+    prompt = bot.llm.calls[-1][-1]["content"]
+    assert "size vali hợp nhất là 24 inch" in prompt and "đi khoảng 7 ngày" in prompt
+    assert "size 28 inch" not in prompt.split("Sản phẩm 1:")[0]  # the old size is no longer a requirement

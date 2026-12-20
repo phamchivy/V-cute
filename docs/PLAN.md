@@ -217,9 +217,9 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] Data fixes: never show internal ids (`HP_…`) in names; audit material/category labels (aluminium frame vs "KN nhựa PC", fabric lines mislabelled) from `site_category` + name + material; one canonical display name per line; report what was changed.
 
 ## P1-1 Conversation state
-- [ ] Per-sender state in SQLite (JSON column or table): `profile` slots — purpose (du lịch/công tác/đi học/du học), trip_days, carry (xách tay/ký gửi), size, material, budget, colours, brand, user (người lớn/trẻ em), priorities (bền/nhẹ/rẻ/chống vỡ/đẹp); `topic` (category being discussed); `shown` (ordered product ids last shown); `focus` (product under discussion); `turn_count`; `clarify_count`.
-- [ ] Update rules: a new value replaces the old one in the same slot; changing category/topic clears category-specific slots and `shown`; one-off constraints (colour, "loại nhẹ") apply to the turn that states them and its direct follow-ups only; explicit "không cần màu đó nữa"/new request resets. Unit tests for every bug in problem 3.
-- [ ] Referent resolution: "cái đó / mẫu đó / con đầu / mẫu thứ 2 / con 620 / mẫu vừa rồi" → `focus` or `shown[i]`.
+- [x] Per-sender state in SQLite (JSON column or table): `profile` slots — purpose (du lịch/công tác/đi học/du học), trip_days, carry (xách tay/ký gửi), size, material, budget, colours, brand, user (người lớn/trẻ em), priorities (bền/nhẹ/rẻ/chống vỡ/đẹp); `topic` (category being discussed); `shown` (ordered product ids last shown); `focus` (product under discussion); `turn_count`; `clarify_count`.
+- [x] Update rules: a new value replaces the old one in the same slot; changing category/topic clears category-specific slots and `shown`; one-off constraints (colour, "loại nhẹ") apply to the turn that states them and its direct follow-ups only; explicit "không cần màu đó nữa"/new request resets. Unit tests for every bug in problem 3.
+- [x] Referent resolution: "cái đó / mẫu đó / con đầu / mẫu thứ 2 / con 620 / mẫu vừa rồi" → `focus` or `shown[i]`.
 
 ## P1-2 Intent + slot understanding
 - [ ] One LLM call returning strict JSON (`intent`, `slots`, `references`, `asks_list`), with the existing rule parser merged in for numbers/sizes/prices (rules win on numbers). Invalid JSON → rule-only fallback. Router model configurable (`llm.router`), default same model.

@@ -10,7 +10,9 @@ from app.channels.messenger.client import BOT_METADATA, MessengerClient, SendErr
 from app.channels.messenger.events import ATTACHMENT, ECHO, POSTBACK, TEXT, IncomingEvent
 from app.channels.messenger.formatter import ResponseFormatter
 from app.config import Settings
+from app.core import conversation
 from app.core.commands import Command, parse_admin_command, parse_command
+from app.core.conversation import ConversationState, TurnUpdate, mentioned, state_note
 from app.core.state_store import StateStore
 from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
@@ -18,7 +20,6 @@ from app.rag.answer_guard import AnswerGuard, add_link, correction_note, offer_s
 from app.rag.comparison import compute_facts
 from app.rag.persona import address_form, fix_address, self_identification, tidy, trim_words
 from app.rag.prompt_builder import PromptBuilder, search_note
-from app.rag.query_parser import parse_conversation
 from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
 
 log = logging.getLogger(__name__)
@@ -111,6 +112,7 @@ class Answer:
     problems: list[str] = field(default_factory=list)  # guard findings on the first answer: price | size | english
     raw: str = ""  # first model output, before formatting (eval diagnostics)
     stats: AnswerStats = field(default_factory=AnswerStats)
+    state: Optional[ConversationState] = None  # conversation state after this turn (P1-1)
 
     @property
     def product_ids(self) -> list[str]:
@@ -238,15 +240,23 @@ class Orchestrator:
         history = self.store.recent_history(customer, self.history_turns)
         previous_users = [t for r, t in history if r == "user"]
         previous_user = previous_users[-1] if previous_users else ""
+        # conversation state (P1-1): slots, topic, products shown, referents
+        state = ConversationState.from_dict(self.store.get_state(customer))
+        turn = conversation.update(state, question, now=self._clock())
         # follow-ups ("cái đó giá sao?") carry little product signal: search with the previous user turn too
-        query = f"{previous_user}\n{question}" if previous_user else question
-        constraints = parse_conversation(question, previous_users)
+        query = f"{previous_user}\n{question}" if previous_user and turn.followup else question
         stats = AnswerStats()
         t = time.perf_counter()
         try:
-            result = self.retriever.retrieve(query, self.top_k, constraints)
+            referred = self._referents(turn, state)
+            focus = referred[0] if len(referred) == 1 else None
+            if referred:
+                result = SearchResult(referred, constraints=turn.constraints)
+            else:
+                result = self.retriever.retrieve(query, self.top_k, turn.constraints)
         except Exception:
             log.exception("retrieval failed")
+            self.store.save_state(customer, state.to_dict())
             return Answer(FALLBACK_TEXT, ok=False, stats=stats)
         stats.embed_ms = result.embed_ms
         stats.retrieve_ms = max((time.perf_counter() - t) * 1000 - result.embed_ms, 0.0)
@@ -256,12 +266,13 @@ class Orchestrator:
             self.store.set_address(customer, identified)
         address = address_form(customer_texts, identified or self.store.get_address(customer))
         facts = compute_facts(result.products).block()
-        messages = self.prompts.build(question, result.products, history, note=search_note(result), address=address,
-                                      facts=facts)
+        note = "\n".join(x for x in (state_note(state, turn, referred), search_note(result)) if x)
+        messages = self.prompts.build(question, result.products, history, note=note, address=address, facts=facts)
         try:
             raw = self._complete(messages, stats)
         except LLMError as exc:
             log.warning("llm failed, sending fallback", extra={"llm_provider": exc.provider, "error": exc.kind})
+            self.store.save_state(customer, state.to_dict())
             return Answer(FALLBACK_TEXT, result.products, ok=False, search=result, stats=stats)
 
         names = [p.name for p in result.products]
@@ -271,7 +282,27 @@ class Orchestrator:
         self._checked(answer, report, messages, raw, address, names, customer_texts, result)
         answer.text = offer_staff(answer.text, question, address, self.guard.shop_info)
         answer.text = add_link(answer.text, question, result.products)
+        conversation.record_shown(state, mentioned(answer.text, result.products),
+                                  focus=(focus.id, focus.name) if focus is not None else None)
+        self.store.save_state(customer, state.to_dict())
+        answer.state = state
         return answer
+
+    def _referents(self, turn: TurnUpdate, state: ConversationState) -> list[RetrievedProduct]:
+        """The products a referent points to ("cái đó", "mẫu thứ 2", "con 620", "so sánh 620 với 2103"), from the
+        catalog; [] when there is none or a model number is ambiguous / unknown."""
+        ref = turn.reference
+        if ref is None:
+            return []
+        if ref.product_id:
+            hit = self.retriever.get(ref.product_id)
+            return [hit] if hit is not None else []
+        out = []
+        for code in ref.codes or (ref.code,):
+            hits = self.retriever.find_code(code, state.topic or None) or self.retriever.find_code(code)
+            if len(hits) == 1 and hits[0].id not in {p.id for p in out}:
+                out.append(hits[0])
+        return out
 
     def _checked(self, answer: Answer, report, messages: list[Message], raw: str, address: str, names: list[str],
                  customer_texts: list[str], result) -> None:
