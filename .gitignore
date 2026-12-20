@@ -19,3 +19,4 @@ pipelines/crawl/hungphat_data_*/
 log_files/
 *.log
 .venv-crawl/
+docker-compose.override.yml
