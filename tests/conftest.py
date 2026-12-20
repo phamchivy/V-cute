@@ -118,4 +118,5 @@ def settings(tmp_path):
         glm_base_url="http://llm.test/v1",
         glm_api_key="sk-test",
         openrouter_api_key="sk-or-test",
+        llm_router_mode="off",  # the fake LLMs answer product prompts only; router tests enable it themselves
     )

@@ -1,0 +1,63 @@
+# Intent fixture (P1-2): synthetic paraphrases of the Phase F customer messages (the real transcript stays out of git;
+# a local copy with the real messages can live in tests/eval/local/phase_f_intents.yaml, same format, gitignored).
+# intent: accepted intents (first = preferred); shown: products were shown just before; ref: a referent resolved.
+- {text: "Chào shop, mình đang muốn sắm một cái vali", intent: [need_advice]}
+- {text: "bạn là ai thế", intent: [identity]}
+- {text: "ai là người làm ra bạn vậy", intent: [identity]}
+- {text: "bạn có biết ai đã tạo ra bạn không", intent: [identity]}
+- {text: "bạn trả lời được những câu hỏi gì", intent: [capability]}
+- {text: "ngoài tư vấn sản phẩm bạn còn làm được gì nữa", intent: [capability]}
+- {text: "Chào bạn", intent: [greeting]}
+- {text: "shop đang có những loại vali nào vậy", intent: [product_search]}
+- {text: "vali nhựa 20 inch mẫu nào nhẹ nhất", intent: [product_search]}
+- {text: "mẫu đó bảo hành mấy năm?", intent: [product_detail], shown: true, ref: true}
+- {text: "bên mình có vali khung nhôm không", intent: [product_search], shown: true}
+- {text: "vali vai 24in", intent: [product_search], shown: true}
+- {text: "đi công tác 5 ngày thì nên chọn size nào", intent: [knowledge], shown: true}
+- {text: "balo đi học cho bé", intent: [product_search, need_advice], shown: true}
+- {text: "shop có bán túi trống không", intent: [product_search], shown: true}
+- {text: "mình muốn thay bánh xe cho vali", intent: [product_search], shown: true}
+- {text: "vali 24 inch giá bao nhiêu vậy", intent: [price], shown: true}
+- {text: "có màu xanh không", intent: [product_detail, product_search], shown: true}
+- {text: "cửa hàng ở chỗ nào vậy", intent: [shop_info], shown: true}
+- {text: "giao về Hải Phòng mất mấy ngày", intent: [shop_info], shown: true}
+- {text: "gửi hình cho mình xem với", intent: [photo], shown: true}
+- {text: "có bớt giá được không shop", intent: [discount], shown: true}
+- {text: "đặt cho mình 1 cái nhé", intent: [order], shown: true}
+- {text: "anh muốn mua vali cho con trai", intent: [need_advice, product_search], shown: true}
+- {text: "shop ơi có balo đựng laptop không", intent: [product_search], shown: true}
+- {text: "vali 24 inch", intent: [product_search], shown: true}
+- {text: "loại nào nhẹ", intent: [product_search, product_detail], shown: true}
+- {text: "có khóa TSA không", intent: [product_detail, product_search], shown: true}
+- {text: "so sánh giúp mình mấy dòng vali nhựa", intent: [compare], shown: true}
+- {text: "gặp nhân viên giúp mình", intent: [handoff], shown: true}
+- {text: "alo shop", intent: [greeting]}
+- {text: "hi", intent: [greeting]}
+- {text: "size L", intent: [product_search, confused, out_of_scope, need_advice], shown: true}
+- {text: "mình mua bạn về được không", intent: [smalltalk, out_of_scope, identity], shown: true}
+- {text: "vali vải có gì hay", intent: [knowledge], shown: true}
+- {text: "giữa vali nhựa với vali vải thì nên chọn loại nào, vì sao", intent: [compare, knowledge], shown: true}
+- {text: "tầm 800 nghìn trở xuống thì nên chọn chất liệu gì, hãng nào tốt", intent: [need_advice, knowledge], shown: true}
+- {text: "ngoài hùng phát còn hãng nào nữa không", intent: [knowledge, product_search], shown: true}
+- {text: "thôi cho mình nói chuyện với nhân viên", intent: [handoff], shown: true}
+- {text: "sao không bật", intent: [complaint], shown: true}
+- {text: "hello mình tìm vali nhỏ nhỏ, tư vấn giúp mình với", intent: [need_advice, product_search]}
+- {text: "mình cần vali đi chơi màu tím", intent: [product_search], shown: true}
+- {text: "mình sợ vali bị bể khi ký gửi", intent: [need_advice, knowledge], shown: true}
+- {text: "muốn loại chắc chắn một chút", intent: [need_advice, product_search], shown: true}
+- {text: "mình lấy size 20", intent: [product_search], shown: true}
+- {text: "màu gì vậy", intent: [product_detail], shown: true}
+- {text: "có hình không bạn", intent: [photo], shown: true}
+- {text: "có những màu nào ạ", intent: [product_detail], shown: true}
+- {text: "mình chưa biết nữa", intent: [confused], shown: true}
+- {text: "mình thích màu đen", intent: [product_search, product_detail], shown: true}
+- {text: "ơ mình hỏi balo mà", intent: [complaint], shown: true}
+- {text: ":D", intent: [smalltalk, confused], shown: true}
+- {text: "năm nay màu nào đang hot", intent: [knowledge, product_detail], shown: true}
+- {text: "cảm ơn shop nhiều", intent: [thanks], shown: true}
+- {text: "thanh toán khi nhận hàng được không", intent: [shop_info], shown: true}
+- {text: "shop có bán sỉ không", intent: [shop_info]}
+- {text: "mấy giờ shop mở cửa", intent: [shop_info]}
+- {text: "hôm nay thời tiết thế nào", intent: [out_of_scope]}
+- {text: "con 620 nặng bao nhiêu", intent: [product_detail], shown: true, ref: true}
+- {text: "TSA là gì vậy", intent: [knowledge]}

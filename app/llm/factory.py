@@ -9,7 +9,8 @@ from app.llm.ollama import OllamaClient
 from app.llm.openai_compat import OpenAICompatClient
 
 
-def build_llm(settings: Settings, models_cfg: Optional[dict[str, Any]] = None, name: Optional[str] = None) -> LLMClient:
+def build_llm(settings: Settings, models_cfg: Optional[dict[str, Any]] = None, name: Optional[str] = None,
+              overrides: Optional[dict[str, Any]] = None) -> LLMClient:
     """Provider = `name` arg, else env LLM_ACTIVE, else `llm.active` in config/models.yaml.
 
     openai_compat providers are configured the same way, whatever the vendor:
@@ -18,13 +19,15 @@ def build_llm(settings: Settings, models_cfg: Optional[dict[str, Any]] = None, n
       extra_body     merged into every chat request (GLM: chat_template_kwargs; OpenRouter: reasoning, provider)
       extra_headers  sent with every request (OpenRouter: HTTP-Referer, X-Title)
       ping_path      GET path used by ping() (default /models)
+    `overrides` (temperature, max_tokens, model) replace the provider's values: the intent router (P1-2) uses the
+    same provider with temperature 0 and a short answer.
     """
     cfg = (models_cfg or settings.models)["llm"]
     name = name or settings.llm_active or cfg["active"]
     providers = cfg.get("providers", {})
     if name not in providers:
         raise ValueError(f"unknown LLM provider {name!r}; known: {sorted(providers)}")
-    p = providers[name]
+    p = {**providers[name], **{k: v for k, v in (overrides or {}).items() if v not in (None, "")}}
     common = {
         "name": name,
         "temperature": p.get("temperature", 0.5),
@@ -40,7 +43,7 @@ def build_llm(settings: Settings, models_cfg: Optional[dict[str, Any]] = None, n
         if not base_url or not api_key:
             raise ValueError(f"provider {name!r} needs {prefix}_BASE_URL and {prefix}_API_KEY")
         return OpenAICompatClient(
-            base_url, api_key, settings.provider_env(prefix, "model") or p["model"],
+            base_url, api_key, (overrides or {}).get("model") or settings.provider_env(prefix, "model") or p["model"],
             extra_body=p.get("extra_body"), extra_headers=p.get("extra_headers"),
             ping_path=p.get("ping_path", "/models"), **common,
         )

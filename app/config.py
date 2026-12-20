@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     # LLM providers (see config/models.yaml for model names and parameters)
     # Each openai_compat provider reads <ENV_PREFIX>_BASE_URL / _API_KEY / _MODEL (env_prefix in models.yaml).
     llm_active: str = ""  # overrides llm.active in models.yaml when set: openrouter | glm | local
+    llm_router_mode: str = ""  # overrides llm.router.mode (auto | always | off), P1-2
     glm_base_url: str = ""
     glm_api_key: str = ""
     glm_model: str = ""  # overrides llm.providers.glm.model when set

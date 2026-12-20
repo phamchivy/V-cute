@@ -13,6 +13,7 @@ from app.config import Settings
 from app.core import conversation
 from app.core.commands import Command, parse_admin_command, parse_command
 from app.core.conversation import ConversationState, TurnUpdate, mentioned, state_note
+from app.core.intent import IntentRouter, Understanding
 from app.core.state_store import StateStore
 from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
@@ -75,6 +76,7 @@ class AnswerStats:
     completion_tokens: Optional[int] = None
     model: str = ""  # model id as returned by the API
     upstream: str = ""  # who served it (OpenRouter `provider`), when the API says
+    router_ms: float = 0.0  # intent router call (P1-2), when the rules were unsure
 
     def add_call(self, ms: float, completion: Optional[Completion] = None, attempts: int = 1) -> None:
         self.llm_ms += ms
@@ -90,6 +92,8 @@ class AnswerStats:
 
     def log_fields(self) -> dict:
         fields: dict = {"embed_ms": round(self.embed_ms), "retrieve_ms": round(self.retrieve_ms)}
+        if self.router_ms:
+            fields["router_ms"] = round(self.router_ms)
         if self.llm_calls:
             fields.update(llm_ms=round(self.llm_ms), llm_calls=self.llm_calls, retries=self.retries)
         if self.model:
@@ -113,6 +117,7 @@ class Answer:
     raw: str = ""  # first model output, before formatting (eval diagnostics)
     stats: AnswerStats = field(default_factory=AnswerStats)
     state: Optional[ConversationState] = None  # conversation state after this turn (P1-1)
+    intent: Optional[Understanding] = None  # what the customer was doing (P1-2)
 
     @property
     def product_ids(self) -> list[str]:
@@ -120,6 +125,8 @@ class Answer:
 
     def log_fields(self) -> dict:
         fields: dict = {"product_ids": self.product_ids}
+        if self.intent is not None:
+            fields.update(intent=self.intent.intent, intent_source=self.intent.source)
         if self.search and self.search.filtered and self.search.constraints and not self.search.constraints.is_empty():
             fields["filters"] = self.search.constraints.as_dict()
             if self.search.relaxed:
@@ -145,6 +152,7 @@ class Orchestrator:
         history_turns: int = 5,
         top_k: int = 4,
         clock: Callable[[], float] = time.time,
+        router: Optional[IntentRouter] = None,
     ):
         self.settings = settings
         self.store = store
@@ -157,6 +165,7 @@ class Orchestrator:
         self.history_turns = history_turns
         self.top_k = top_k
         self._clock = clock
+        self.router = router or IntentRouter(None, "", "off")
 
     # -- entry point (runs in a dispatcher worker, one event per customer at a time) ----------
     def handle(self, event: IncomingEvent) -> None:
@@ -243,9 +252,18 @@ class Orchestrator:
         # conversation state (P1-1): slots, topic, products shown, referents
         state = ConversationState.from_dict(self.store.get_state(customer))
         turn = conversation.update(state, question, now=self._clock())
+        # intent + slots (P1-2): rules, the router model when they are unsure
+        last_bot = next((t for r, t in reversed(history) if r == "assistant"), "")
+        understanding = self.router.understand(
+            question, topic=state.topic, shown_names=state.shown_names, last_bot=last_bot,
+            has_reference=turn.reference is not None and (bool(turn.reference.product_id) or turn.reference.kind != "code"))
+        turn = conversation.apply_slots(state, turn, understanding.slots)
+        state.last_intent = understanding.intent
         # follow-ups ("cái đó giá sao?") carry little product signal: search with the previous user turn too
         query = f"{previous_user}\n{question}" if previous_user and turn.followup else question
         stats = AnswerStats()
+        if understanding.source == "llm" or understanding.llm_ms:
+            stats.router_ms = understanding.llm_ms
         t = time.perf_counter()
         try:
             referred = self._referents(turn, state)
@@ -286,6 +304,7 @@ class Orchestrator:
                                   focus=(focus.id, focus.name) if focus is not None else None)
         self.store.save_state(customer, state.to_dict())
         answer.state = state
+        answer.intent = understanding
         return answer
 
     def _referents(self, turn: TurnUpdate, state: ConversationState) -> list[RetrievedProduct]:

@@ -410,3 +410,12 @@ def test_trip_length_after_explicit_size(bot):
     prompt = bot.llm.calls[-1][-1]["content"]
     assert "size vali hợp nhất là 24 inch" in prompt and "đi khoảng 7 ngày" in prompt
     assert "size 28 inch" not in prompt.split("Sản phẩm 1:")[0]  # the old size is no longer a requirement
+
+
+# -- P1-2: intent ----------------------------------------------------------------------------------------------------
+def test_intent_is_logged_and_kept_in_the_state(bot, caplog):
+    caplog.set_level("INFO", logger="app.core.orchestrator")
+    bot.say("shop ở đâu vậy")
+    record = next(r for r in caplog.records if r.getMessage() == "event handled")
+    assert record.intent == "shop_info" and record.intent_source == "rules"
+    assert bot.services.store.get_state(CUSTOMER)["last_intent"] == "shop_info"

@@ -222,9 +222,9 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] Referent resolution: "cái đó / mẫu đó / con đầu / mẫu thứ 2 / con 620 / mẫu vừa rồi" → `focus` or `shown[i]`.
 
 ## P1-2 Intent + slot understanding
-- [ ] One LLM call returning strict JSON (`intent`, `slots`, `references`, `asks_list`), with the existing rule parser merged in for numbers/sizes/prices (rules win on numbers). Invalid JSON → rule-only fallback. Router model configurable (`llm.router`), default same model.
-- [ ] Intents: `greeting`, `identity` (bạn là ai, ai tạo ra), `capability`, `smalltalk`/`thanks`/`bye`, `need_advice` (wants help, needs unclear), `product_search`, `product_detail` (about focus/shown), `compare`, `knowledge` (chất liệu, size theo số ngày, chống vỡ, TSA, hãng), `shop_info` (address, hours, ship, payment, warranty, wholesale), `price`, `photo`, `discount`, `order`, `complaint`/`confused` ("ơ mình hỏi vali mà", ":)))"), `handoff`, `out_of_scope`.
-- [ ] Tests: every customer message in the Phase F transcript has an expected intent (fixture file), ≥ 90 % correct.
+- [x] One LLM call returning strict JSON (`intent`, `slots`, `references`, `asks_list`), with the existing rule parser merged in for numbers/sizes/prices (rules win on numbers). Invalid JSON → rule-only fallback. Router model configurable (`llm.router`), default same model.
+- [x] Intents: `greeting`, `identity` (bạn là ai, ai tạo ra), `capability`, `smalltalk`/`thanks`/`bye`, `need_advice` (wants help, needs unclear), `product_search`, `product_detail` (about focus/shown), `compare`, `knowledge` (chất liệu, size theo số ngày, chống vỡ, TSA, hãng), `shop_info` (address, hours, ship, payment, warranty, wholesale), `price`, `photo`, `discount`, `order`, `complaint`/`confused` ("ơ mình hỏi vali mà", ":)))"), `handoff`, `out_of_scope`.
+- [x] Tests: every customer message in the Phase F transcript has an expected intent (fixture file), ≥ 90 % correct.
 
 ## P1-3 Dialogue policy (deterministic, in code)
 - [ ] Decide per turn: retrieve or not; how many products; ask or answer.

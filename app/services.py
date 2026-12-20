@@ -5,12 +5,14 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from app.channels.messenger.client import MessengerClient
 from app.channels.messenger.events import IncomingEvent
 from app.config import Settings
 from app.core.dispatcher import SenderDispatcher
+from app.core.intent import IntentRouter
 from app.core.orchestrator import Orchestrator
 from app.core.state_store import StateStore
 from app.llm.base import LLMClient
@@ -99,6 +101,17 @@ class CachedPing:
             return self._value
 
 
+def build_router(settings: Settings, models: dict, llm: LLMClient, reuse: bool = False) -> IntentRouter:
+    """Intent router (P1-2): `llm.router` in config/models.yaml; the answer client itself when one was injected."""
+    cfg = models["llm"].get("router", {}) or {}
+    mode = settings.llm_router_mode or cfg.get("mode", "auto")
+    router_llm: Optional[LLMClient] = llm
+    if mode != "off" and not reuse:
+        router_llm = build_llm(settings, models, name=cfg.get("provider") or None,
+                               overrides={k: cfg.get(k) for k in ("model", "temperature", "max_tokens")})
+    return IntentRouter.from_file(router_llm, Path(settings.prompts_dir) / "router_prompt.txt", mode)
+
+
 def build_services(
     settings: Settings,
     handler: Optional[Handler] = None,
@@ -128,7 +141,9 @@ def build_services(
             raise ValueError(f"retrieval.mode must be filtered or dense, got {mode!r}")
         cls = FilteredRetriever if mode == "filtered" else ChromaRetriever
         retriever = cls(settings.chroma_path, retrieval["collection"], embedder)
+    explicit_llm = llm is not None
     llm = llm or build_llm(settings, models)
+    router = build_router(settings, models, llm, reuse=explicit_llm)
     shop_info = load_shop_info(settings.shop_info_path)
     if shop_info:
         log.info("shop info loaded", extra={"path": str(settings.shop_info_path), "chars": len(shop_info)})
@@ -137,6 +152,7 @@ def build_services(
         guard=AnswerGuard(shop_info=shop_info),
         history_turns=models.get("conversation", {}).get("history_turns", 5),
         top_k=models["retrieval"].get("top_k", 4),
+        router=router,
     )
     services = Services(settings=settings, store=store, client=client, retriever=retriever, llm=llm,
                         orchestrator=orchestrator, handler=handler)

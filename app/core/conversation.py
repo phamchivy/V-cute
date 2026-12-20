@@ -130,6 +130,7 @@ class TurnUpdate:
     dropped: tuple[str, ...] = ()
     reset: bool = False
     asks_size: bool = False
+    parsed: QueryConstraints = field(default_factory=QueryConstraints)  # what the message itself says
 
 
 # -- extraction ----------------------------------------------------------------------------------------------
@@ -294,7 +295,26 @@ def update(state: ConversationState, text: str, now: Optional[float] = None) -> 
                 state.set_at.pop(name, None)
 
     return TurnUpdate(constraints_for(state, parsed), followup=followup, topic_changed=topic_changed,
-                      reference=reference, dropped=dropped, asks_size=asks_size)
+                      reference=reference, dropped=dropped, asks_size=asks_size, parsed=parsed)
+
+
+def apply_slots(state: ConversationState, turn: TurnUpdate, slots: dict[str, Any]) -> TurnUpdate:
+    """Add what the router model understood and the rules missed (P1-2). Rules win: a slot the message already set
+    is kept; the model never sets numbers. A category from the model opens a topic only when there is none."""
+    if not slots:
+        return turn
+    now = state.turn_count
+    parsed = turn.parsed
+    for name in ("purpose", "carry", "user", "brand", "priorities"):
+        if name in slots and state.set_at.get(name) != now:
+            state.profile[name] = slots[name]
+            state.set_at[name] = now
+    if slots.get("material") and not parsed.material:
+        state.profile["material"] = slots["material"]
+        state.set_at["material"] = now
+    if slots.get("category") and not state.topic:
+        state.topic = slots["category"]
+    return replace(turn, constraints=constraints_for(state, parsed))
 
 
 def constraints_for(state: ConversationState, parsed: QueryConstraints) -> QueryConstraints:

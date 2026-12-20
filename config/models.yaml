@@ -6,6 +6,12 @@ llm:
   active: openrouter       # openrouter | glm | local   (env LLM_ACTIVE overrides)
   timeout_s: 30            # per attempt
   retries: 1               # extra attempts on timeout, connection error, 429, 5xx
+  router:                  # P1-2 intent + slots call (app/core/intent.py)
+    mode: auto             # auto: the model only when the rules are unsure | always | off   (env LLM_ROUTER_MODE)
+    provider: ""           # default: the active provider
+    model: ""              # default: that provider's model
+    temperature: 0
+    max_tokens: 200
   providers:
     openrouter:            # home dev: OPENROUTER_API_KEY (OPENROUTER_BASE_URL / OPENROUTER_MODEL optional)
       type: openai_compat
