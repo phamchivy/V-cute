@@ -9,6 +9,8 @@
 #   TORCH_INDEX_URL empty (default)  -> from PIP_INDEX_URL: CUDA build (torch + nvidia-* libraries)
 #   TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu -> CPU-only torch, much smaller image
 #   (TORCH_TRUSTED_HOST for a plain-http mirror of that index)
+#   torch's own dependencies may come from PIP_INDEX_URL too (the CPU index sometimes carries only an sdist of one,
+#   e.g. typing_extensions 4.16.0, which cannot build there)
 #
 # Python minor version must match the dev venv that produced requirements.lock.txt (3.10).
 ARG BASE_IMAGE=python:3.10-slim
@@ -41,7 +43,8 @@ RUN groupadd --system --gid 10001 app \
 
 COPY requirements-torch.txt ./
 RUN if [ -n "$TORCH_INDEX_URL" ]; then \
-      pip install --index-url "$TORCH_INDEX_URL" ${TORCH_TRUSTED_HOST:+--trusted-host "$TORCH_TRUSTED_HOST"} -r requirements-torch.txt; \
+      pip install --index-url "$TORCH_INDEX_URL" ${TORCH_TRUSTED_HOST:+--trusted-host "$TORCH_TRUSTED_HOST"} \
+        --extra-index-url "$PIP_INDEX_URL" ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} -r requirements-torch.txt; \
     else \
       pip install --index-url "$PIP_INDEX_URL" ${PIP_TRUSTED_HOST:+--trusted-host "$PIP_TRUSTED_HOST"} -r requirements-torch.txt; \
     fi
