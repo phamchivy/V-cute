@@ -13,6 +13,7 @@ from app.channels.messenger.events import IncomingEvent
 from app.config import Settings
 from app.core.dispatcher import SenderDispatcher
 from app.core.intent import IntentRouter
+from app.core.notifier import build_notifier
 from app.core.orchestrator import Orchestrator
 from app.core.state_store import StateStore
 from app.llm.base import LLMClient
@@ -156,6 +157,7 @@ def build_services(
         router=router,
         knowledge=Knowledge.load(settings.knowledge_dir),
         structured=(settings.llm_answer_format or models["llm"].get("answer_format", "text")) == "json",
+        notifier=build_notifier(settings),
     )
     services = Services(settings=settings, store=store, client=client, retriever=retriever, llm=llm,
                         orchestrator=orchestrator, handler=handler)

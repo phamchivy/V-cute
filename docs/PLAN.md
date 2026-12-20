@@ -247,10 +247,11 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] Simplify `answer_guard` accordingly: keep contact/shop-fact, promise, English, length checks; remove product-number regex patches made unnecessary by rendering. Report what was removed.
 
 ## P1-6 Hand-off that tells the truth
-- [ ] `app/core/notifier.py`: pluggable; Telegram implementation via `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` (optional). Message: customer label (hashed PSID + first name if available), intent (handoff/order/wholesale/price), profile slots, focus/shown products, last 6 messages, link to Page inbox.
-- [ ] Wording depends on reality: notifier succeeded + within 8:00–24:00 (Asia/Ho_Chi_Minh) → "em đã báo nhân viên, anh/chị chờ chút nha"; no notifier → "nhân viên sẽ đọc tin và trả lời anh/chị sớm nhất" (never "đã báo"); outside hours → "nhân viên trực từ 8h sáng, sẽ phản hồi ngay khi vào ca; anh/chị có thể gọi hotline …".
-- [ ] Hand-off text no longer explains "bật bot"; customers can still type it. While paused, a customer "bật bot" works as before; `#bot on` stays admin-only.
-- [ ] Auto-resume after `HANDOFF_PAUSE_MINUTES` with no staff reply: next customer message gets a short "nhân viên chưa kịp phản hồi, em hỗ trợ trước nha" and the bot continues.
+- [x] `app/core/notifier.py`: pluggable; Telegram implementation via `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` (optional). Message: customer label (hashed PSID + first name if available), intent (handoff/order/wholesale/price), profile slots, focus/shown products, last 6 messages, link to Page inbox.
+- [x] Wording depends on reality: notifier succeeded + within 8:00–24:00 (Asia/Ho_Chi_Minh) → "em đã báo nhân viên, anh/chị chờ chút nha"; no notifier → "nhân viên sẽ đọc tin và trả lời anh/chị sớm nhất" (never "đã báo"); outside hours → "nhân viên trực từ 8h sáng, sẽ phản hồi ngay khi vào ca; anh/chị có thể gọi hotline …".
+- [x] Hand-off text no longer explains "bật bot"; customers can still type it. While paused, a customer "bật bot" works as before; `#bot on` stays admin-only.
+- [x] Auto-resume after `HANDOFF_PAUSE_MINUTES` with no staff reply: next customer message gets a short "nhân viên chưa kịp phản hồi, em hỗ trợ trước nha" and the bot continues.
+- Blocked (part): Telegram not configured (no token/chat id in the secrets file). The null notifier is active, so the bot never says "đã báo". Set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` to enable alerts.
 
 ## P1-7 Price / colour sheet import (ready for later data)
 - [ ] `pipelines/price_sheet.py`: optional CSV/XLSX keyed by SKU or name+size (`sku, size, price, colors, in_stock, note`), merged during ingest; report unmatched rows. Template file `data/input/price_sheet_template.csv`. No real data yet: tests with a tiny sample.

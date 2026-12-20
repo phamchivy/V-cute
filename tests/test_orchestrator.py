@@ -104,6 +104,7 @@ def bot(settings, chroma_index, fake_embedder):
     llm = FakeLLM()
     services = build_services(settings, retriever=FilteredRetriever(path, name, fake_embedder), llm=llm)
     services.warmup()
+    services.orchestrator.in_hours = lambda: True  # hand-off wording does not depend on when the tests run
     assert services.retriever.is_ready()
     app = create_app(settings, services, warmup=False)
     with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:

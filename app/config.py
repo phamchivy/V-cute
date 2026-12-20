@@ -33,6 +33,12 @@ class Settings(BaseSettings):
 
     # Conversation behaviour
     handoff_pause_minutes: int = 60
+    # staff notifications (P1-6), optional: without both, no notification and the bot never says "đã báo"
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
+    telegram_api_base: str = ""  # empty = https://api.telegram.org
+    page_inbox_url: str = ""  # link to the Page inbox put in staff alerts (optional)
+    notify_repeat_hours: float = 6.0  # order / wholesale / price alerts: at most once per customer and intent
     worker_threads: int = 8
 
     # Files and folders (relative paths are resolved from the working directory = repo root / /app)

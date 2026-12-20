@@ -25,7 +25,9 @@ CREATE TABLE IF NOT EXISTS senders (
     sender       TEXT PRIMARY KEY,
     bot_enabled  INTEGER NOT NULL DEFAULT 1,
     paused_until REAL,
-    address      TEXT              -- "anh" | "chị" once the customer identified themselves (P0.6-1)
+    address      TEXT,             -- "anh" | "chị" once the customer identified themselves (P0.6-1)
+    handoff_at   REAL,             -- the customer asked for a person (P1-6)
+    staff_at     REAL              -- last reply from staff in the Page inbox (P1-6)
 );
 CREATE TABLE IF NOT EXISTS processed_mids (
     mid TEXT PRIMARY KEY,
@@ -43,6 +45,13 @@ CREATE TABLE IF NOT EXISTS conversation_state (  -- P1-1: app/core/conversation.
 class SenderState:
     bot_enabled: bool = True
     paused_until: Optional[float] = None
+    handoff_at: Optional[float] = None
+    staff_at: Optional[float] = None
+
+    def handoff_unanswered(self, now: float) -> bool:
+        """The hand-off pause ran out and no staff reply came after the customer asked (P1-6)."""
+        return (self.handoff_at is not None and self.paused_until is not None and self.paused_until <= now
+                and (self.staff_at is None or self.staff_at < self.handoff_at))
 
     def is_paused(self, now: float) -> bool:
         return self.paused_until is not None and self.paused_until > now
@@ -61,8 +70,9 @@ class StateStore:
         self._conn.execute("PRAGMA busy_timeout=5000")
         self._conn.executescript(SCHEMA)
         columns = {row[1] for row in self._conn.execute("PRAGMA table_info(senders)")}
-        if "address" not in columns:  # state.db created before P0.6
-            self._conn.execute("ALTER TABLE senders ADD COLUMN address TEXT")
+        for column in ("address TEXT", "handoff_at REAL", "staff_at REAL"):  # state.db from before P0.6 / P1-6
+            if column.split()[0] not in columns:
+                self._conn.execute(f"ALTER TABLE senders ADD COLUMN {column}")
 
     # -- dedup ---------------------------------------------------------------
     def mark_processed(self, mid: str) -> bool:
@@ -94,8 +104,9 @@ class StateStore:
     # -- bot switch / handoff ---------------------------------------------------
     def get_sender(self, sender: str) -> SenderState:
         with self._lock:
-            row = self._conn.execute("SELECT bot_enabled, paused_until FROM senders WHERE sender = ?", (sender,)).fetchone()
-        return SenderState(bool(row[0]), row[1]) if row else SenderState()
+            row = self._conn.execute("SELECT bot_enabled, paused_until, handoff_at, staff_at FROM senders WHERE sender = ?",
+                                     (sender,)).fetchone()
+        return SenderState(bool(row[0]), row[1], row[2], row[3]) if row else SenderState()
 
     def set_bot_enabled(self, sender: str, enabled: bool) -> None:
         self._upsert(sender, "bot_enabled = ?", (int(enabled),))
@@ -104,6 +115,12 @@ class StateStore:
         until = self._clock() + minutes * 60
         self._upsert(sender, "paused_until = ?", (until,))
         return until
+
+    def mark_handoff(self, sender: str) -> None:
+        self._upsert(sender, "handoff_at = ?", (self._clock(),))
+
+    def mark_staff_reply(self, sender: str) -> None:
+        self._upsert(sender, "staff_at = ?", (self._clock(),))
 
     def get_address(self, sender: str) -> str:
         """How the customer identified themselves ("anh" / "chị"), or ""."""
@@ -141,7 +158,7 @@ class StateStore:
             self._conn.execute("DELETE FROM conversation_state WHERE sender = ?", (sender,))
 
     def resume(self, sender: str) -> None:
-        self._upsert(sender, "bot_enabled = 1, paused_until = NULL", ())
+        self._upsert(sender, "bot_enabled = 1, paused_until = NULL, handoff_at = NULL", ())
 
     def _upsert(self, sender: str, assignments: str, params: tuple) -> None:
         with self._lock:

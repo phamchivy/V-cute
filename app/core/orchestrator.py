@@ -15,10 +15,14 @@ from app.core.commands import Command, parse_admin_command, parse_command
 from app.core.conversation import ConversationState, TurnUpdate, mentioned, state_note
 from app.core import policy
 from app.core.intent import IntentRouter, Understanding
+from app.core import notifier as nt
+from app.core.notifier import Alert, Notifier, NullNotifier
 from app.core.state_store import StateStore
 from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
-from app.rag.answer_guard import AnswerGuard, add_link, correction_note, offer_staff, safe_answer
+from app.rag.answer_guard import (PRICE_OFFER, STAFF_OFFER, AnswerGuard, add_link, correction_note, offer_staff,
+                                  safe_answer)
+from app.rag.query_parser import price_amounts
 from app.rag.comparison import compute_facts
 from app.rag.knowledge import Knowledge
 from app.rag.persona import address_form, fix_address, self_identification, tidy, trim_words
@@ -33,10 +37,9 @@ FALLBACK_TEXT = (
     "Dạ hệ thống tư vấn đang bận một chút ạ. Anh/chị nhắn lại giúp em sau ít phút nha, "
     'hoặc nhắn "gặp nhân viên" để nhân viên hỗ trợ trực tiếp ạ.'
 )
-HANDOFF_TEXT = (
-    "Dạ em đã báo nhân viên rồi ạ, anh/chị chờ một chút nhân viên sẽ trả lời ngay nha. "
-    '(Muốn chat lại với V-Cute thì anh/chị nhắn "bật bot" ạ.)'
-)
+# hand-off wording depends on whether staff were really alerted and are on shift (P1-6, app/core/notifier.py);
+# this is the in-hours text without a notification channel, the default of a fresh install
+HANDOFF_TEXT = nt.handoff_text(notified=False, in_hours=True, hours=nt.DEFAULT_HOURS, phone="")
 BOT_OFF_TEXT = (
     "Dạ V-Cute tạm nghỉ trong cuộc trò chuyện này ạ, nhân viên shop sẽ trả lời anh/chị. "
     'Khi cần em tư vấn lại, anh/chị nhắn "bật bot" nha.'
@@ -175,6 +178,7 @@ class Orchestrator:
         router: Optional[IntentRouter] = None,
         knowledge: Optional[Knowledge] = None,
         structured: bool = False,
+        notifier: Optional[Notifier] = None,
     ):
         self.settings = settings
         self.store = store
@@ -190,6 +194,10 @@ class Orchestrator:
         self.router = router or IntentRouter(None, "", "off")
         self.knowledge = knowledge or Knowledge({})
         self.structured = structured and bool(getattr(prompts, "json_template", ""))
+        self.notifier = notifier or NullNotifier()
+        self.hours = nt.staff_hours(self.guard.shop_info)
+        self.hotline = nt.hotline(self.guard.shop_info)
+        self.in_hours: Callable[[], bool] = lambda: nt.on_shift(self._clock(), self.hours)
 
     # -- entry point (runs in a dispatcher worker, one event per customer at a time) ----------
     def handle(self, event: IncomingEvent) -> None:
@@ -226,6 +234,7 @@ class Orchestrator:
             return "admin_resume"
         if event.text:
             self.store.add_message(event.customer_id, "staff", event.text)
+        self.store.mark_staff_reply(event.customer_id)
         self.store.pause(event.customer_id, self.settings.handoff_pause_minutes)
         return "admin_pause"
 
@@ -243,14 +252,24 @@ class Orchestrator:
         question = PAYLOAD_QUERIES.get(event.payload) or event.text
         if not question.strip():
             return "ignored"
-        if not self._bot_active(customer):
+        sender = self.store.get_sender(customer)
+        now = self._clock()
+        if not sender.bot_enabled or sender.is_paused(now):
             self.store.add_message(customer, "user", question)
             return "paused"
+        resumed = sender.handoff_unanswered(now)
+        if sender.paused_until is not None:  # the pause ran out: the bot is back for this customer
+            self.store.resume(customer)
 
         self.client.typing(customer, True)
         answer = self.answer(customer, question)
         if answer.handoff:
             return self._on_command(customer, Command.HANDOFF, question, ctx)
+        self._alert_staff(customer, question, answer, ctx)
+        if resumed:  # P1-6: nobody answered the hand-off in time
+            note = nt.RESUME_TEXT.format(address=self._address(customer))
+            answer.text = f"{note}\n{answer.text}" if answer.text else note
+            ctx["handoff_resumed"] = True
         ctx.update(answer.log_fields(), llm_provider=self.llm.name)
         self.store.add_message(customer, "user", question)
         if self._safe_send(customer, answer.text, ctx):
@@ -258,17 +277,77 @@ class Orchestrator:
         return "answered" if answer.ok else "fallback"
 
     def _on_command(self, customer: str, command: Command, text: str, ctx: dict) -> str:
-        self.store.add_message(customer, "user", text)
+        reply = COMMAND_TEXTS[command]
         if command == Command.HANDOFF:
+            notified = self._notify(customer, "handoff", text, ctx)
+            reply = nt.handoff_text(notified=notified, in_hours=self.in_hours(), hours=self.hours,
+                                    phone=self.hotline, address=self._address(customer))
             self.store.pause(customer, self.settings.handoff_pause_minutes)
-        elif command == Command.BOT_OFF:
+            self.store.mark_handoff(customer)
+        self.store.add_message(customer, "user", text)
+        if command == Command.BOT_OFF:
             self.store.set_bot_enabled(customer, False)
         elif command == Command.BOT_ON:
             self.store.resume(customer)
-        reply = COMMAND_TEXTS[command]
         if self._safe_send(customer, reply, ctx):
             self.store.add_message(customer, "assistant", reply)
         return f"command_{command.value}"
+
+    # -- staff alerts (P1-6) -----------------------------------------------------------------------
+    def _address(self, customer: str) -> str:
+        return self.store.get_address(customer) or "anh/chị"
+
+    def _notify(self, customer: str, kind: str, question: str, ctx: dict,
+                state: Optional[ConversationState] = None) -> bool:
+        """Send one alert to staff; True only when it was delivered."""
+        if not self.notifier.enabled:
+            return False
+        state = state or ConversationState.from_dict(self.store.get_state(customer))
+        products = [state.focus_name] if state.focus_name else list(state.shown_names)
+        alert = Alert(hash_sender(customer, self.settings.log_hash_salt), kind, question,
+                      {k: v for k, v in state.profile.items() if v not in (None, "", [])}, products,
+                      self.store.recent_history(customer, 3), self.settings.page_inbox_url)
+        try:
+            ok = self.notifier.notify(alert)
+        except Exception:  # a notification problem must never cost the customer their answer
+            log.exception("staff notification crashed")
+            ok = False
+        ctx.update(staff_alert=kind, staff_notified=ok)
+        return ok
+
+    @staticmethod
+    def _alert_kind(answer: Answer) -> str:
+        """Order / wholesale / price questions that staff should follow up (once per customer and intent)."""
+        u = answer.intent
+        if u is None:
+            return ""
+        if u.intent == "order":
+            return "order"
+        if u.intent == "shop_info" and u.topic == "wholesale":
+            return "wholesale"
+        if u.intent == "price" and not price_amounts(answer.text):
+            return "price"  # no listed price: staff quote it
+        return ""
+
+    def _alert_staff(self, customer: str, question: str, answer: Answer, ctx: dict) -> None:
+        kind = self._alert_kind(answer)
+        state = answer.state
+        if not kind or state is None or not self.notifier.enabled:
+            return
+        now = self._clock()
+        last = state.notified.get(kind)
+        if last is not None and now - last < self.settings.notify_repeat_hours * 3600:
+            return
+        if not self._notify(customer, kind, question, ctx, state):
+            return
+        state.notified[kind] = now
+        self.store.save_state(customer, state.to_dict())
+        address = self._address(customer)
+        note = nt.staff_note(notified=True, in_hours=self.in_hours(), address=address)
+        if note:  # replace "nhắn 'gặp nhân viên' để ..." by the truth: staff already know
+            offers = {STAFF_OFFER.format(address=address), PRICE_OFFER.format(address=address)}
+            lines = [line for line in answer.text.split("\n") if line.strip() not in offers]
+            answer.text = "\n".join([*lines, note])
 
     # -- RAG -----------------------------------------------------------------------------------
     def answer(self, customer: str, question: str) -> Answer:

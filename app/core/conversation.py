@@ -92,6 +92,7 @@ class ConversationState:
     profile: dict[str, Any] = field(default_factory=dict)
     set_at: dict[str, int] = field(default_factory=dict)  # slot -> turn it was last stated or confirmed
     topic: str = ""  # category being discussed: vali | balo | tui | phukien | ""
+    notified: dict[str, float] = field(default_factory=dict)  # intent -> time staff were last alerted (P1-6)
     shown: list[str] = field(default_factory=list)  # product (family) ids shown in the last answer, in order
     shown_names: list[str] = field(default_factory=list)
     focus: str = ""  # product (family) id under discussion
