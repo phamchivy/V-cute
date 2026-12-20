@@ -42,6 +42,11 @@ class Product(BaseModel):
     description: str = ""
     url: str = ""
     family: str = ""  # product line shared by the size variants; derived from the id when empty
+    in_stock: Optional[bool] = None  # from the shop's price sheet (P1-7); None = unknown, never claimed
+    note: str = ""  # shop note from the price sheet ("về hàng cuối tháng")
+
+    def stock_text(self) -> str:
+        return "" if self.in_stock is None else ("còn hàng" if self.in_stock else "tạm hết hàng")
 
     def price_text(self) -> str:
         return attr.format_price(self.price)
@@ -118,6 +123,10 @@ class Product(BaseModel):
             lines.append(f"Sức chứa: {self.load}")
         if self.warranty:
             lines.append(f"Bảo hành: {self.warranty}")
+        if self.stock_text():
+            lines.append(f"Tình trạng: {self.stock_text()} (theo bảng của shop)")
+        if self.note:
+            lines.append(f"Ghi chú của shop: {self.note}")
         if self.description:
             lines.append(f"Mô tả: {self.description}")
         if self.url:
@@ -164,6 +173,10 @@ class Product(BaseModel):
             meta["size_inch"] = self.size_inch()
         if self.weight_kg() is not None:
             meta["weight_kg"] = self.weight_kg()
+        if self.in_stock is not None:
+            meta["in_stock"] = self.in_stock
+        if self.note:
+            meta["note"] = self.note
         return meta
 
     @classmethod

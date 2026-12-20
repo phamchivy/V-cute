@@ -125,12 +125,13 @@ def warranty_months(text: str, anywhere: bool = False) -> set[int]:
 _SENTENCE = re.compile(r"[^.!?\n]+[.!?]*")
 
 
+_STOCK_DATA = re.compile(r"\btinh trang: (?:con hang|tam het hang)\b")
 _SLOGAN = re.compile(r"gia tot (?:hon|nhat)")
 _FREE_SHIP_PHRASE = re.compile(r"freeship|mien phi (?:van chuyen|giao hang|ship)")
 _HOTLINE = re.compile(r"\bhotline\b")
 
 
-def promises(answer: str, shop_info: str = "") -> list[str]:
+def promises(answer: str, shop_info: str = "", context: str = "") -> list[str]:
     """Kinds of promises in `answer` that V-Cute cannot keep (see PROMISES).
 
     With shop information, delivery times and free shipping are checked against it by `service_claims()` instead,
@@ -138,6 +139,7 @@ def promises(answer: str, shop_info: str = "") -> list[str]:
     # what the shop information affirms: a line marked "(chưa có)" ("Ảnh: (chưa có) → nhân viên gửi ảnh") does not
     shop = "\n".join(line for line in fold_lines(shop_info) if "(chua co)" not in line)
     facts = ShopFacts.parse(shop_info)
+    stock_known = bool(_STOCK_DATA.search(fold(context)))  # the shop's price sheet states stock (P1-7)
     found: list[str] = []
     for sentence in _SENTENCE.findall(answer or ""):
         low, folded = sentence.lower(), fold(sentence)
@@ -145,6 +147,8 @@ def promises(answer: str, shop_info: str = "") -> list[str]:
             if kind in found:
                 continue
             if kind == "shipping" and facts.durations:
+                continue
+            if kind == "stock" and stock_known:
                 continue
             if kind == "call" and _HOTLINE.search(folded) and not invented_contact(sentence, shop_info):
                 continue
@@ -355,7 +359,8 @@ class AnswerGuard:
         words = word_count(answer)
         known = warranty_months(context + "\n" + self.shop_info)
         bad_warranty = sorted(m for m in warranty_months(answer) if m not in known)
-        return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary), promises(answer, self.shop_info),
+        return GuardReport(bad_prices, bad_sizes, english_words(answer, vocabulary),
+                           promises(answer, self.shop_info, context),
                            check_claims(answer, compute_facts(products)), words if words > MAX_WORDS else 0,
                            bad_warranty, invented_contact(answer, self.shop_info), unpriced_mentions(answer, products),
                            service_claims(answer, self.shop_facts, customer_texts[-1] if customer_texts else ""),

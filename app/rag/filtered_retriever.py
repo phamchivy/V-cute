@@ -129,6 +129,10 @@ def group_document(items: list[CatalogItem]) -> str:
         extra = [f for f in p.features if f not in common]
         if extra:
             parts.append("Tính năng riêng: " + ", ".join(extra))
+        if p.stock_text():
+            parts.append(f"Tình trạng: {p.stock_text()}")
+        if p.note:
+            parts.append(f"Ghi chú: {p.note}")
         if p.url:
             parts.append(f"Link: {p.url}")
         # no internal id here: the model copied "HP_8D7081BC" to a customer (Phase F)

@@ -254,7 +254,7 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - Blocked (part): Telegram not configured (no token/chat id in the secrets file). The null notifier is active, so the bot never says "đã báo". Set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` to enable alerts.
 
 ## P1-7 Price / colour sheet import (ready for later data)
-- [ ] `pipelines/price_sheet.py`: optional CSV/XLSX keyed by SKU or name+size (`sku, size, price, colors, in_stock, note`), merged during ingest; report unmatched rows. Template file `data/input/price_sheet_template.csv`. No real data yet: tests with a tiny sample.
+- [x] `pipelines/price_sheet.py`: optional CSV/XLSX keyed by SKU or name+size (`sku, size, price, colors, in_stock, note`), merged during ingest; report unmatched rows. Template file `data/input/price_sheet_template.csv`. No real data yet: tests with a tiny sample.
 
 ## P1-8 Conversation-level eval
 - [ ] Replay the 3 Phase F conversations (customer turns only) + ~15 scripted scenarios: identity/creator, capability, greeting then need, unclear need → clarifying question, 1-week trip, budget ≤ 1 triệu, aluminium vs fabric "tại sao", anti-break worry, referent ("cái đó"), topic switch (no stale colour filter), colour unknown, frustration, shop info (address, ship HN/tỉnh/HCM, COD, warranty, hours, wholesale), order → hand-off with truthful wording, outside working hours.

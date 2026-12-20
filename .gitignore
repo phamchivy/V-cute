@@ -9,7 +9,10 @@ __pycache__/
 
 # Volumes (never in git or in the image)
 /models/
-/data/
+/data/*
+!/data/input/
+/data/input/*
+!/data/input/price_sheet_template.csv
 /state/
 
 # Crawler output / local envs

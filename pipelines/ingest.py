@@ -17,6 +17,7 @@ from typing import Protocol, Sequence
 from app.config import get_settings
 from app.data.hygiene import clean_products
 from app.data.schema import INDEX_SCHEMA_VERSION, Product, load_products
+from pipelines.price_sheet import merge as merge_sheet, read_sheet
 from app.logging_setup import setup_logging
 from app.rag.chroma_retriever import open_client
 
@@ -75,6 +76,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--chroma", default=str(settings.chroma_path), help="Chroma directory")
     parser.add_argument("--collection", default=models["retrieval"]["collection"])
     parser.add_argument("--audit", action="store_true", help="print the catalog clean-up changes and exit")
+    parser.add_argument("--price-sheet", default=str(settings.price_sheet_path or ""),
+                        help="shop price / colour / stock sheet (csv or xlsx), merged before indexing (P1-7)")
     args = parser.parse_args(argv)
 
     setup_logging(settings.log_level)
@@ -82,6 +85,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     t0 = time.monotonic()
     products, changes = clean_products(load_products(args.data))
+    if args.price_sheet:
+        sheet = Path(args.price_sheet)
+        if sheet.is_file():
+            products, report = merge_sheet(products, read_sheet(sheet))
+            for line in report.lines():
+                print(line)
+            log.info("price sheet merged", extra={"path": str(sheet), "updated": len(report.updated),
+                                                  "unmatched": len(report.unmatched), "ambiguous": len(report.ambiguous)})
+        else:
+            log.warning("price sheet not found, skipped", extra={"path": str(sheet)})
     if args.audit:
         for change in changes:
             print(change.line())

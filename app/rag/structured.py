@@ -125,6 +125,8 @@ class SizeInfo:
     colors: str = ""
     link: str = ""
     features: list[str] = field(default_factory=list)
+    stock: str = ""  # "còn hàng" / "tạm hết hàng" from the shop's sheet (P1-7)
+    note: str = ""
 
 
 @dataclass
@@ -177,13 +179,15 @@ def card(p: RetrievedProduct) -> Card:
             sizes.append(SizeInfo(label, inch if inch is not None else _inch(label), kv.get("Giá", ""),
                                   kv.get("Trọng lượng", ""), kv.get("Dung tích", ""), kv.get("Màu sắc", ""),
                                   kv.get("Link", ""),
-                                  [f.strip() for f in kv.get("Tính năng riêng", "").split(", ") if f.strip()]))
+                                  [f.strip() for f in kv.get("Tính năng riêng", "").split(", ") if f.strip()],
+                                  kv.get("Tình trạng", ""), kv.get("Ghi chú", "")))
     else:
         label = top.get("Kích thước", "")
         inch = variants[0].get("size_inch") if len(variants) == 1 else None
         sizes.append(SizeInfo(label, inch if inch is not None else _inch(label), top.get("Giá", ""),
                               top.get("Trọng lượng", ""), top.get("Dung tích", ""), top.get("Màu sắc", ""),
-                              top.get("Link", "")))
+                              top.get("Link", ""), stock=re.sub(r"\s*\(.*\)$", "", top.get("Tình trạng", "")),
+                              note=top.get("Ghi chú của shop", "")))
     name = re.sub(r"\s*\(có \d+ size\)$", "", top.get("Tên sản phẩm", "") or family)
     return Card(name or p.name, sizes, features, top.get("Bảo hành", ""))
 
@@ -299,10 +303,13 @@ def product_line(p: RetrievedProduct, *, size: Optional[float] = None, fallback_
             facts.append(_capacity(chosen.capacity))
         extra = chosen.features
         colors, link = chosen.colors, chosen.link
+        if chosen.stock:
+            facts.append(chosen.stock + (f" ({chosen.note})" if chosen.note else ""))
     elif size_lines and len(c.sizes) <= MAX_SIZE_LINES:
         name = c.name  # every size on its own line: "còn size lớn hơn không?" -> both sizes with their prices
         for sz in c.sizes:
-            bits = [b for b in (sz.price if _priced(sz.price) else "", _weight(sz.weight), _capacity(sz.capacity)) if b]
+            bits = [b for b in (sz.price if _priced(sz.price) else "", _weight(sz.weight), _capacity(sz.capacity),
+                                sz.stock + (f" ({sz.note})" if sz.note else "") if sz.stock else "") if b]
             sub.append(f"  – {sz.label}" + (f": {', '.join(bits)}" if bits else ""))
         extra = []
         colors = ", ".join(dict.fromkeys(c for sz in c.sizes if sz.colors for c in sz.colors.split(", ")))

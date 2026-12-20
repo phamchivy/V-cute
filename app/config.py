@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     # Files and folders (relative paths are resolved from the working directory = repo root / /app)
     models_config_path: Path = Path("config/models.yaml")
     prompts_dir: Path = Path("config/prompts")
+    price_sheet_path: Optional[Path] = None  # shop price / colour / stock sheet merged at ingest (P1-7), optional
     knowledge_dir: Path = Path("config/knowledge")  # P1-4 curated general knowledge
     shop_info_path: Path = Path("config/shop_info.md")  # optional (P0.6-5): warranty, returns, shipping, hotline ...
     embedding_model_path: Path = Path("models/bge-m3")
