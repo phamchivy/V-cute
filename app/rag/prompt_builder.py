@@ -55,6 +55,13 @@ def _filter_note(result: SearchResult) -> str:
     if not result.filtered or c is None or not c.filters():
         return ""
     wanted = c.describe()
+    no_colour_data = any("Màu sắc" not in p.document for p in result.products)
+    if result.relaxed and set(result.relaxed) == {"colors"} and no_colour_data:
+        return (
+            f"KẾT QUẢ TRA CỨU: dữ liệu chưa ghi mẫu nào có màu khách hỏi ({wanted}); nhiều mẫu chưa có thông tin màu. "
+            "KHÔNG nói shop không có màu đó: nói em chưa có thông tin mẫu nào có màu đó, mời khách xem ảnh ở link "
+            "hoặc nhắn \"gặp nhân viên\" để hỏi màu; có thể gợi ý mẫu gần nhất dưới đây."
+        )
     if result.relaxed:
         dropped = ", ".join(FILTER_LABELS[name] for name in result.relaxed)
         return (

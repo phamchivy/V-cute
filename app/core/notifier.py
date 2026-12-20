@@ -150,7 +150,7 @@ def handoff_text(*, notified: bool, in_hours: bool, hours: tuple[int, int], phon
         return text
     if notified:
         return f"Dạ em đã báo nhân viên rồi ạ, {address} chờ chút nhân viên sẽ trả lời mình nha."
-    return f"Dạ nhân viên sẽ đọc tin và trả lời {address} sớm nhất ạ. Em tạm dừng để nhân viên hỗ trợ mình nha."
+    return f"Dạ nhân viên sẽ đọc tin và trả lời {address} sớm nhất ạ, {address} chờ chút giúp em nha."
 
 
 def staff_note(*, notified: bool, in_hours: bool, address: str = "anh/chị") -> str:

@@ -41,7 +41,8 @@ UNKNOWN_TOPICS = {
 }
 _CREATOR_LINE = re.compile(r"(?:quản lý|tạo ra)[^\n]*?:\s*([^.(\n]+)")
 _ASKS_CREATOR = re.compile(r"\b(?:ai (?:tao|lam|lap|viet|quan ly|phat trien|dung|so huu)|nguoi (?:tao|lam|quan ly)|"
-                           r"chu (?:shop|cua hang|page)|tac gia|cha de|me de|tao ra (?:ban|em|bot)|admin la ai)\b")
+                           r"chu (?:shop|cua hang|page)|tac gia|cha de|me de|tao ra (?:ban|em|bot)|admin la ai|"
+                           r"(?:duoc )?tao (?:boi|ra boi) ai|ai (?:da )?tao ra)\b")
 
 
 def fold_lines(text: str) -> list[str]:
@@ -131,6 +132,35 @@ def service_claims(answer: str, facts: ShopFacts, question: str = "") -> list[st
     if facts.creator and fold(facts.creator) in fold(answer) and not _ASKS_CREATOR.search(fold(question)):
         found.append("nhắc tên người tạo/quản lý khi khách không hỏi")
     return list(dict.fromkeys(found))
+
+
+# shop_info line that answers a fixed question (P1-8: the model once answered "shop ở đâu" without the address)
+_FACT_LINES = {"address": r"\bcua hang\b|\bdia chi\b", "hours": r"\btruc\b|\bgio (?:mo cua|lam viec)\b",
+               "contact": r"\bhotline\b"}
+_FACT_TEXT = {"address": "Cửa hàng của shop ở {v} ạ.", "hours": "Nhân viên shop trực chat {v} ạ.",
+              "contact": "Hotline của shop: {v} ạ."}
+
+
+def fact_value(shop_info: str, topic: str) -> str:
+    """The bold value of the shop_info line for `topic` ("Ngõ 5 Hoàng Quốc Việt, Hà Nội"), or ""."""
+    pattern = _FACT_LINES.get(topic)
+    if not pattern:
+        return ""
+    for line in (shop_info or "").splitlines():
+        if re.search(pattern, fold(line)) and "(chua co)" not in fold(line):
+            bold = re.findall(r"\*\*(.+?)\*\*", line)
+            if bold:
+                return bold[-1].strip()
+    return ""
+
+
+def complete_fact(answer: str, shop_info: str, topic: str) -> str:
+    """Append the shop's own fact line when a shop question was answered without it."""
+    value = fact_value(shop_info, topic)
+    if not value or fold(value) in fold(answer):
+        return answer
+    line = _FACT_TEXT[topic].format(v=value)
+    return f"{answer.rstrip()}\n{line}" if answer.strip() else "Dạ " + line[0].lower() + line[1:]
 
 
 ASKS_CREATOR = _ASKS_CREATOR  # used by the dialogue policy (identity answers)

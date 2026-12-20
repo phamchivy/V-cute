@@ -338,29 +338,81 @@ def product_line(p: RetrievedProduct, *, size: Optional[float] = None, fallback_
     return "\n".join([line, *sub]), link
 
 
+# closing questions that do not help choose (P1-8 judge: "câu hỏi cuối chung chung, thừa")
+GENERIC_ASK = re.compile(r"\b(?:co )?(?:ung|thich|uu tien|chon|chot)(?: duoc)? (?:mau|cai) nao|\bcan (?:them|xem them|em goi y them)\b|"
+                         r"\bmuon (?:xem them|em goi y them|tham khao them)\b|\bcan (?:em )?ho tro (?:gi )?them\b|"
+                         r"\bco (?:ung|thich|hai long)(?: voi)? mau (?:nay|do)\b|\bgoi y (?:them )?mau (?:nao )?khac\b")
+# what a follow-up question is about: only those facts are repeated for a product already shown
+_ASKS = {"weight": r"\b(?:nang|nhe|kg|can nang|trong luong)\b", "price": r"\b(?:gia|bao nhieu tien|nhieu tien)\b",
+         "size": r"\b(?:size|inch|kich thuoc|co nao|lon|nho)\b", "capacity": r"\b(?:lit|dung tich|chua|dung duoc)\b",
+         "warranty": r"\bbao hanh\b", "colors": r"\bmau\b(?! ?(?:nay|do|khac|nao))|\bmau (?:gi|sac)\b",
+         "link": r"\b(?:link|anh|hinh|xem)\b", "features": r"\b(?:tsa|khoa|banh|usb|ngan|chong|mo rong)\b"}
+
+
+def asked_facts(question: str) -> set[str]:
+    q = fold(question)
+    found = {kind for kind, pattern in _ASKS.items() if re.search(pattern, q)}
+    if re.search(r"màu|mầu", question or "", re.I):
+        found.add("colors")
+    return found
+
+
+def _dạ(message: str) -> str:
+    """Messages start with "Dạ" (persona); "Shop của em ..." -> "Dạ shop của em ..."."""
+    m = message.lstrip()
+    if not m or fold(m[:2]) == "da":
+        return message
+    if len(m) > 1 and m[0].isupper() and m[1].islower():
+        m = m[0].lower() + m[1:]
+    return "Dạ " + m
+
+
 def render(reply: Reply, products: Sequence[RetrievedProduct], *, fallback_sizes: Sequence[Optional[float]] = (),
            question: str = "", priorities: Sequence[str] = (), last_bot: str = "",
-           polish=lambda s: s) -> tuple[str, list[RetrievedProduct]]:
+           polish=lambda s: s, repeated: Sequence[str] = ()) -> tuple[str, list[RetrievedProduct]]:
     """message + one rendered line (and the model's reason) per pick + at most one link + ask.
-    Returns the text and the products it presents."""
-    parts = [polish(reply.message)] if reply.message else []
+
+    `repeated`: ids of products the previous answer already showed; for those only the facts the customer is
+    asking about are printed again (P1-8 judge: "lặp lại thẻ sản phẩm"). Returns the text and the products it
+    presents."""
+    parts = [_dạ(polish(reply.message))] if reply.message else []
     shown: list[RetrievedProduct] = []
     link_out = ""
+    asked = asked_facts(question)
     for pick in reply.picks:
         p = products[pick.index]
-        line, link = product_line(p, size=pick.size, fallback_sizes=fallback_sizes, question=question,
-                                  priorities=priorities, size_lines=len(reply.picks) == 1)
-        reason = polish(pick.reason) if pick.reason and not _repeats(pick.reason, reply.message) else ""
-        reason = reason[:1].upper() + reason[1:]
-        parts.append(line + (f"\n  {reason}" if reason else ""))
         shown.append(p)
-        if link and not link_out and link not in (last_bot or ""):
-            link_out = link
+        again = p.id in repeated
+        if again:
+            line, link = compact_line(p, asked, size=pick.size, fallback_sizes=fallback_sizes, question=question)
+        else:
+            line, link = product_line(p, size=pick.size, fallback_sizes=fallback_sizes, question=question,
+                                      priorities=priorities, size_lines=len(reply.picks) == 1)
+        reason = "" if again else (polish(pick.reason) if pick.reason and not _repeats(pick.reason, reply.message) else "")
+        reason = reason[:1].upper() + reason[1:]
+        if line:
+            parts.append(line + (f"\n  {reason}" if reason else ""))
+        if link and not link_out and (link not in (last_bot or "") or "link" in asked):
+            if not again or "link" in asked:
+                link_out = link
     if link_out and shown:
         parts.append(f"Link: {link_out}")
-    if reply.ask and not _repeats(reply.ask, reply.message):
-        parts.append(polish(reply.ask))
+    ask = reply.ask
+    if ask and (_repeats(ask, reply.message) or GENERIC_ASK.search(fold(ask))):
+        ask = ""
+    if ask:
+        parts.append(polish(ask))
     return "\n".join(x for x in parts if x).strip(), shown
+
+
+def compact_line(p: RetrievedProduct, asked: set[str], *, size: Optional[float] = None,
+                 fallback_sizes: Sequence[Optional[float]] = (), question: str = "") -> tuple[str, str]:
+    """A product the customer already saw: only the asked facts ("" when the question asks for none)."""
+    full, link = product_line(p, size=size, fallback_sizes=fallback_sizes, question=question)
+    wanted = asked - {"link"}
+    if not wanted:
+        return "", link
+    return full, link
 
 
 def _repeats(reason: str, message: str) -> bool:
@@ -370,6 +422,13 @@ def _repeats(reason: str, message: str) -> bool:
         return True
     said = set(re.findall(r"\w+", fold(message)))
     return sum(w in said for w in words) / len(words) >= 0.7
+
+
+def drop_questions(message: str) -> str:
+    """The message without its questions (the clarifying question is asked once, by the policy)."""
+    sentences = re.findall(r"[^.!?\n]+[.!?]*\s*", message or "")
+    kept = "".join(s for s in sentences if not s.rstrip().endswith("?")).strip()
+    return kept or ""
 
 
 def prose(reply: Reply) -> str:

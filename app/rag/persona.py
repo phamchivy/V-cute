@@ -101,9 +101,12 @@ def identify_in(customer_texts: Iterable[str]) -> str:
 
 
 def address_form(customer_texts: Iterable[str], identified: str = "") -> str:
-    """'bạn' if the customer called us 'bạn'; else 'anh'/'chị' when identified (stored or in these texts);
-    else 'anh/chị'."""
+    """'anh'/'chị' once the customer said who they are (stored for the sender: P1-8, the eval judge flagged a bot
+    that answered a self-declared "chị" with "bạn"); else 'bạn' if the customer called us 'bạn'; else 'anh'/'chị'
+    found in these texts; else 'anh/chị'."""
     texts = list(customer_texts)
+    if identified in IDENTIFIED:
+        return identified
     if any(_CUSTOMER_SAYS_BAN.search(t or "") for t in texts):
         return "bạn"
     who = identify_in(texts) or identified

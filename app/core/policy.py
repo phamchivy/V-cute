@@ -41,6 +41,7 @@ class Plan:
     greet: bool = False
     instructions: list[str] = field(default_factory=list)
     clarify: str = ""  # slot asked about this turn
+    clarify_text: str = ""  # the one question asked (structured answers use it verbatim, P1-8)
     template: str = ""  # fixed reply: no model call
     handoff_offer: bool = False  # end with the hand-over to staff
     budget_cap: str = ""  # low | mid: premium materials are dropped from the candidates
@@ -325,6 +326,7 @@ def _decide(u: Understanding, state: ConversationState, turn: TurnUpdate, *, add
     if slot and (intent == "need_advice" or bare_search) and state.clarify_count < MAX_CLARIFY:
         plan.clarify = slot
         question_text = clarify_question(slot, address, state.topic)
+        plan.clarify_text = question_text
         lines.append("Chưa đủ thông tin để chọn mẫu: nếu khách vừa nói điều gì (lo vỡ, cho ai, đi đâu) thì đáp lại "
                      f"một câu ngắn, rồi hỏi ĐÚNG MỘT câu: \"{question_text}\" Không giới thiệu sản phẩm.")
         return plan

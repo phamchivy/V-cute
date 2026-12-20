@@ -312,6 +312,47 @@ def english_words(text: str, vocabulary: Iterable[str] = ()) -> list[str]:
 
 
 INTERNAL_ID = re.compile(r"\bHP_[A-Z0-9][A-Z0-9_-]*\b")
+_CARRY_ON = re.compile(r"\bxach tay\b")
+_CARRY_NEG = re.compile(r"\b(?:khong|chua|ko|kho)\b(?: \S+){0,3} xach tay|\bky gui\b")
+
+
+_HOURS_CONTEXT = re.compile(r"\b(?:truc|lam viec|mo cua|ho tro|phan hoi|online)\b")
+_HOUR = re.compile(r"\b(\d{1,2})\s*(?:h|gio)\b(?!\s*(?:sang|chieu|toi)?\s*(?:ngay|nam|thang))")
+
+
+def hours_claims(answer: str, shop_info: str) -> list[str]:
+    """Staff / opening hours the shop information does not state ("trực 24/7", "từ 9h đến 21h")."""
+    from app.core.notifier import staff_hours  # local: notifier imports nothing from here
+
+    if not shop_info:
+        return []
+    start, end = staff_hours(shop_info)
+    allowed = {start, end, end % 24, 12 if end == 24 else end}
+    for sentence in _SENTENCE.findall(answer or ""):
+        f = fold(sentence)
+        if not _HOURS_CONTEXT.search(f):
+            continue
+        if re.search(r"24\s*/\s*(?:7|24)", f) and "24/7" not in fold(shop_info):
+            return [f"giờ trực đúng như THÔNG TIN CỬA HÀNG ({start}h – {end}h), không nói 24/7"]
+        bad = [int(h) for h in _HOUR.findall(f) if int(h) not in allowed]
+        if bad:
+            return [f"giờ trực đúng như THÔNG TIN CỬA HÀNG ({start}h – {end}h)"]
+    return []
+
+
+def carry_on_claims(answer: str) -> list[str]:
+    """"vali 24 inch ... xách tay lên máy bay": 24 inch and larger are checked-baggage sizes (P1-8 judge)."""
+    out = []
+    for sentence in _SENTENCE.findall(answer or ""):
+        f = fold(sentence)
+        m = _CARRY_ON.search(f)
+        if not m or _CARRY_NEG.search(f):
+            continue
+        sizes = [(abs(x.start() - m.start()), float(x.group(1).replace(",", "."))) for x in attr.SIZE_RE.finditer(f)]
+        if sizes and min(sizes)[1] >= 23:  # the size named closest to "xách tay"
+            out.append("vali 24 inch trở lên là size ký gửi, không nói là xách tay lên máy bay được")
+            break
+    return out
 
 # colour names, longest first; the ambiguous ones ("cam kết", "be", "kem") only right after "màu"
 COLORS = ("xanh dương", "xanh lá", "xanh navy", "xanh than", "xanh rêu", "xanh mint", "xanh ngọc", "xanh lam",
@@ -363,7 +404,8 @@ class AnswerGuard:
                            promises(answer, self.shop_info, context),
                            check_claims(answer, compute_facts(products)), words if words > MAX_WORDS else 0,
                            bad_warranty, invented_contact(answer, self.shop_info), unpriced_mentions(answer, products),
-                           service_claims(answer, self.shop_facts, customer_texts[-1] if customer_texts else ""),
+                           service_claims(answer, self.shop_facts, customer_texts[-1] if customer_texts else "")
+                           + carry_on_claims(answer) + hours_claims(answer, self.shop_info),
                            INTERNAL_ID.findall(answer or ""),
                            unsourced_colors(answer, context + "\n" + customer + "\n" + self.shop_info))
 

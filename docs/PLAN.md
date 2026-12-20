@@ -257,10 +257,10 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] `pipelines/price_sheet.py`: optional CSV/XLSX keyed by SKU or name+size (`sku, size, price, colors, in_stock, note`), merged during ingest; report unmatched rows. Template file `data/input/price_sheet_template.csv`. No real data yet: tests with a tiny sample.
 
 ## P1-8 Conversation-level eval
-- [ ] Replay the 3 Phase F conversations (customer turns only) + ~15 scripted scenarios: identity/creator, capability, greeting then need, unclear need → clarifying question, 1-week trip, budget ≤ 1 triệu, aluminium vs fabric "tại sao", anti-break worry, referent ("cái đó"), topic switch (no stale colour filter), colour unknown, frustration, shop info (address, ship HN/tỉnh/HCM, COD, warranty, hours, wholesale), order → hand-off with truthful wording, outside working hours.
-- [ ] Scoring: rule checks (product count by intent, no re-greeting, no stale filter phrase, shop facts exact, no "đã báo" without notifier) + LLM-as-judge rubric per turn (answered the question? appropriate products? asked when needed? natural tone?) using a stronger OpenRouter model; report judge cost.
-- [ ] Also run old single-turn sets (fixture + real) as regression; small drops acceptable if explained.
-- [ ] Optionally compare answer models (qwen3-14b vs one larger model on OpenRouter) on the same eval: quality, latency, cost per 1,000 messages; recommend one.
+- [x] Replay the 3 Phase F conversations (customer turns only) + ~15 scripted scenarios: identity/creator, capability, greeting then need, unclear need → clarifying question, 1-week trip, budget ≤ 1 triệu, aluminium vs fabric "tại sao", anti-break worry, referent ("cái đó"), topic switch (no stale colour filter), colour unknown, frustration, shop info (address, ship HN/tỉnh/HCM, COD, warranty, hours, wholesale), order → hand-off with truthful wording, outside working hours.
+- [x] Scoring: rule checks (product count by intent, no re-greeting, no stale filter phrase, shop facts exact, no "đã báo" without notifier) + LLM-as-judge rubric per turn (answered the question? appropriate products? asked when needed? natural tone?) using a stronger OpenRouter model; report judge cost.
+- [x] Also run old single-turn sets (fixture + real) as regression; small drops acceptable if explained.
+- [x] Optionally compare answer models (qwen3-14b vs one larger model on OpenRouter) on the same eval: quality, latency, cost per 1,000 messages; recommend one.
 
 ## P1-9 Hand-off
 - [ ] Update `CLAUDE.md` (architecture: state → intent → policy → retrieval/knowledge → structured answer → render → guard), `docs/DEPLOY.md` (Telegram vars, shop_info, price sheet, VPS notes: 2 vCPU / 4 GB RAM minimum).

@@ -85,6 +85,7 @@ _PHOTO = (r"\b(?:gui|xem|co|chup|cho xem)\b.{0,20}\b(?:hinh|clip|video)\b", r"�
 _DISCOUNT = (r"\b(?:giam gia|khuyen mai|sale|bot (?:gia|chut|duoc|cho)|voucher|uu dai|chiet khau|giam (?:duoc|them|chut))\b",)
 _ORDER = (r"\b(?:dat (?:hang|mua|giup|ho|1|mot|luon|don|cho)|chot (?:don|cho|luon|mau)|len don|mua (?:luon|ngay|1 cai|mot cai)|"
           r"lay (?:1|mot|cai|mau|luon)|ship cho (?:minh|toi|em|chi|anh)|giao cho (?:minh|toi|em|chi|anh))\b",)
+_WHEN = r"\b(?:may gio|gio nao|khi nao|luc nao|bao gio|tu may gio)\b"
 _HANDOFF = r"\b(?:gap|noi chuyen voi|chat voi|can|goi) (?:nhan vien|nguoi that|admin|tu van vien|chu shop)\b|\bnhan vien truc\b"
 _COMPLAINT = (r"\b(?:minh|toi|em|t|tui|tao) (?:dang )?hoi .{0,25} ma\b", r"\bkhong phai (?:cai|mau|y) (?:do|nay|toi|minh)\b",
               r"\b(?:sai roi|tra loi sai|khong dung|noi gi vay|khong lien quan|lac de|bot ngu|chan qua|k bat|khong bat|ko bat)\b",
@@ -142,8 +143,8 @@ def rule_intent(text: str, *, has_shown: bool = False, has_reference: bool = Fal
 
     if not t or _EMOTE.match(raw):
         return sure("smalltalk")
-    if re.search(_HANDOFF, t):
-        return sure("handoff")
+    if re.search(_HANDOFF, t) and not re.search(_WHEN, t):
+        return sure("handoff")  # "mấy giờ thì có nhân viên trực" asks about hours, it is no hand-off
     if _GREETING.match(t):
         return sure("greeting")
     if words <= 6 and re.search(_THANKS, t):

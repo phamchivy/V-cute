@@ -1,0 +1,158 @@
+# P1-8 conversation-level eval: scripted scenarios (synthetic, real catalog index data/chroma).
+# Run: python -m scripts.eval_conversations [--judge] [--answer-model ...]
+#
+# Per turn:  say: customer message (or "/postback PAYLOAD", "/admin text")
+#            expect:
+#              products: 0 | "1-2" | ">=1" | "<=1"   number of rendered product lines ("• ")
+#              must: [regex, ...]       every regex must match the reply (case-insensitive)
+#              must_not: [regex, ...]   no regex may match
+#              silent: true             the bot must not reply (paused)
+#              allow_intro: true        greeting / self-introduction allowed on this turn
+# Per scenario: hours: off   -> staff are off shift (hand-off wording)
+# Global rules on every reply: no re-greeting, no internal id, no "đã báo" (no notifier in the eval), product count
+# within the plan, no stale colour phrase, closing question not repeated, prose <= 120 words, no fallback.
+
+- id: s01_identity
+  title: Danh tính và người tạo
+  turns:
+    - say: Bạn là ai vậy
+      expect: {products: 0, allow_intro: true, must: ["V-Cute", "Vali giá tốt"], must_not: ["Phạm Chí Vỹ"]}
+    - say: Bạn có nhớ bạn được tạo bởi ai không
+      expect: {products: 0, allow_intro: true, must: ["Phạm Chí Vỹ"]}
+
+- id: s02_capability
+  title: Bot làm được gì
+  turns:
+    - say: bạn giúp được mình những gì
+      expect: {products: 0, must: ["nhân viên"]}
+
+- id: s03_greeting_then_need
+  title: Chào rồi nêu nhu cầu
+  turns:
+    - say: chào shop
+      expect: {products: 0, allow_intro: true}
+    - say: mình cần vali đi công tác 3 ngày
+      expect: {products: "1-2", must: ["20 inch|18 inch|19 inch|xách tay"]}
+
+- id: s04_unclear_need
+  title: Nhu cầu chưa rõ → một câu hỏi
+  turns:
+    - say: tư vấn vali cho mình với
+      expect: {products: 0, must: ["\\?"]}
+    - say: mình đi du lịch 1 tuần
+      expect: {products: ">=1", must: ["24 inch|25 inch"]}
+
+- id: s05_one_week
+  title: Đi 1 tuần size nào
+  turns:
+    - say: đi du lịch 1 tuần nên mua size nào
+      expect: {must: ["24 inch"]}
+
+- id: s06_budget
+  title: Ngân sách 1 triệu
+  turns:
+    - say: mình muốn vali khoảng 1 triệu thôi, đi 5 ngày
+      expect: {products: ">=1", must_not: ["khung nhôm", "nhôm nguyên khối"]}
+
+- id: s07_aluminium_vs_fabric
+  title: Khung nhôm hay vải, tại sao
+  turns:
+    - say: vali khung nhôm với vali vải nên chọn cái nào, tại sao
+      expect: {products: "<=2", must: ["khung nhôm", "vải"]}
+
+- id: s08_anti_break
+  title: Lo vali bị vỡ
+  turns:
+    - say: vali 24 inch
+      expect: {products: "1-2"}
+    - say: mình sợ vali bị vỡ khi ký gửi
+      expect: {must: ["PC|PP|ốp góc|va đập|khung nhôm|vỏ cứng|bể vỡ"]}
+
+- id: s09_referent
+  title: Hỏi tiếp "cái đó"
+  turns:
+    - say: vali nhựa 20 inch
+      expect: {products: "1-2"}
+    - say: cái đó nặng bao nhiêu
+      expect: {products: "<=1", must: ["kg"]}
+
+- id: s10_topic_switch
+  title: Đổi chủ đề, không giữ bộ lọc màu cũ
+  turns:
+    - say: có vali màu hồng không
+      expect: {}
+    - say: thôi cho mình xem balo laptop
+      expect: {products: ">=1", must: ["[Bb]alo"], must_not: ["màu hồng", "chưa có màu"]}
+
+- id: s11_colour_unknown
+  title: Màu không có trong dữ liệu
+  turns:
+    - say: vali vải TravelKing 066 có những màu gì
+      expect: {must: ["chưa có thông tin|link|nhân viên"], must_not: ["xanh dương", "màu (?:xám|đen|hồng|vàng|tím)"]}
+
+- id: s12_frustration
+  title: Khách bực
+  turns:
+    - say: vali 20 inch
+      expect: {products: "1-2"}
+    - say: trả lời gì kỳ vậy, mình hỏi vali cho trẻ em mà
+      expect: {must: ["xin lỗi|em hiểu|dạ"]}
+
+- id: s13_shop_info
+  title: Thông tin cửa hàng
+  turns:
+    - say: shop ở đâu vậy
+      expect: {products: 0, must: ["Hoàng Quốc Việt"]}
+    - say: ship về Hà Nội mất bao lâu
+      expect: {products: 0, must: ["2 giờ"]}
+    - say: gửi vào Sài Gòn mấy ngày
+      expect: {products: 0, must: ["5\\s*[–-]\\s*7"]}
+    - say: có thanh toán khi nhận hàng không
+      expect: {products: 0, must: ["COD|nhận hàng"]}
+    - say: bảo hành bao lâu
+      expect: {products: 0, must: ["2 năm"]}
+    - say: mấy giờ thì có nhân viên trực
+      expect: {products: 0, must: ["8h|8 giờ"]}
+    - say: mình muốn mua sỉ 50 cái
+      expect: {products: 0, must: ["nhân viên"]}
+
+- id: s14_order_handoff
+  title: Đặt hàng → hand-off nói thật
+  turns:
+    - say: chốt cho mình vali nhựa Hùng Phát 620 size 24
+      expect: {products: "<=1", must: ["nhân viên"], must_not: ["đã chốt", "đã đặt", "giữ hàng", "đã ghi nhận đơn"]}
+    - say: gặp nhân viên
+      expect: {must: ["sẽ đọc tin"], must_not: ["bật bot"]}
+    - say: alo bot ơi
+      expect: {silent: true}
+
+- id: s15_after_hours
+  title: Ngoài giờ trực
+  hours: "off"
+  turns:
+    - say: cho mình gặp nhân viên
+      expect: {must: ["8h sáng", "0967 384 740"], must_not: ["đã báo"]}
+
+- id: s16_bot_back
+  title: Bật bot lại sau hand-off
+  turns:
+    - say: gặp nhân viên
+      expect: {}
+    - say: bật bot
+      expect: {must: ["quay lại"]}
+    - say: vali 28 inch
+      expect: {products: "1-2"}
+
+- id: s17_price
+  title: Hỏi giá khi chưa niêm yết
+  turns:
+    - say: vali nhựa Hùng Phát 620 giá bao nhiêu
+      expect: {must: ["nhân viên|liên hệ|niêm yết"], must_not: ["\\d{3}\\.000\\s?đ"]}
+
+- id: s18_list_request
+  title: Xin xem nhiều mẫu
+  turns:
+    - say: vali vải có những mẫu nào
+      expect: {products: "2-3"}
+    - say: cho mình xem thêm mẫu khác
+      expect: {products: ">=1"}

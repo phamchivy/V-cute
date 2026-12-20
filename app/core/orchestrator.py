@@ -28,6 +28,7 @@ from app.rag.knowledge import Knowledge
 from app.rag.persona import address_form, fix_address, self_identification, tidy, trim_words
 from app.rag.prompt_builder import PromptBuilder, search_note
 from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
+from app.rag.shop_facts import complete_fact
 from app.rag import structured as sa
 
 log = logging.getLogger(__name__)
@@ -423,7 +424,7 @@ class Orchestrator:
                                              names, last_bot, customer_texts, answer_knowledge, topics)
             shown = answer.products if answer.guard != "template" else []
             answer.products = result.products
-            return done(self._tail(answer, plan, question, address, result, state, focus, shown))
+            return done(self._tail(understanding.topic, answer, plan, question, address, result, state, focus, shown))
         text = self._finish(self._polish(raw, address, names), plan, last_bot)
         report = self.guard.check(text, result.products, customer_texts, answer_knowledge)
         if policy.premium_advice(text, plan.budget_cap):
@@ -431,12 +432,14 @@ class Orchestrator:
         answer = Answer(text, result.products, search=result, raw=raw, stats=stats, plan=plan, knowledge=topics)
         self._checked(answer, report, messages, raw, address, names, customer_texts, result)
         answer.text = self._finish(answer.text, plan, last_bot)
-        return done(self._tail(answer, plan, question, address, result, state, focus))
+        return done(self._tail(understanding.topic, answer, plan, question, address, result, state, focus))
 
-    def _tail(self, answer: Answer, plan: policy.Plan, question: str, address: str, result: SearchResult,
+    def _tail(self, topic: str, answer: Answer, plan: policy.Plan, question: str, address: str, result: SearchResult,
               state: ConversationState, focus: Optional[RetrievedProduct],
               shown: Optional[list[RetrievedProduct]] = None) -> Answer:
-        """Hand-over line, link on request, products shown, clarification count."""
+        """Shop fact completion, hand-over line, link on request, products shown, clarification count."""
+        if plan.intent == "shop_info" and topic:
+            answer.text = complete_fact(answer.text, self.guard.shop_info, topic)
         if plan.products != "none" or plan.handoff_offer:
             answer.text = offer_staff(answer.text, question, address, self.guard.shop_info)
         answer.text = add_link(answer.text, question, result.products)
@@ -462,6 +465,7 @@ class Orchestrator:
         max_products = plan.max_products if plan.products != "none" else 0
         sizes = self._wanted_sizes(turn, state)
         priorities = state.profile.get("priorities") or ()
+        repeated = list(state.shown)  # products of the previous answer (record_shown runs after this turn)
         polish = lambda text: self._polish(text, address, names)  # noqa: E731
 
         must_pick = (plan.products == "search" and plan.intent in ("product_search", "need_advice")
@@ -471,6 +475,10 @@ class Orchestrator:
             reply = sa.parse_reply(raw_text, len(products), max_products)
             if reply is None:
                 return None
+            if plan.clarify_text:
+                # one question only (P1-8 judge: "hỏi dồn hai câu"): the policy's, none from the model's message
+                reply.message = sa.drop_questions(reply.message)
+                reply.ask = plan.clarify_text
             if must_pick and not reply.picks:
                 reply.picks.append(sa.Pick(0))  # the plan presents a product: the top-ranked one (live eval)
                 reply.dropped.append("auto:P1")
@@ -478,7 +486,7 @@ class Orchestrator:
                 picked = {pick.index for pick in reply.picks}
                 reply.picks += [sa.Pick(i) for i in range(min(len(products), max_products)) if i not in picked]
             text, shown = sa.render(reply, products, fallback_sizes=sizes, question=question, priorities=priorities,
-                                    last_bot=last_bot, polish=polish)
+                                    last_bot=last_bot, polish=polish, repeated=repeated)
             text = self._finish(text, plan, last_bot)
             report = self.guard.check(polish(sa.prose(reply)), products, customer_texts, knowledge)
             report.unpriced = []  # rendered lines carry the price whenever the data has one

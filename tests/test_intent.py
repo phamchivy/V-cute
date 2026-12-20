@@ -186,3 +186,17 @@ def test_comparative_among_shown_is_a_detail_question():
     from app.core.intent import rule_intent
     assert rule_intent("cái nào rẻ hơn vậy bạn?", has_shown=True).intent == "product_detail"
     assert rule_intent("cái nào rẻ hơn vậy bạn?", has_shown=False).intent != "product_detail"
+
+
+def test_hours_question_is_not_a_handoff():
+    from app.core.intent import rule_intent
+    u = rule_intent("mấy giờ thì có nhân viên trực")
+    assert (u.intent, u.topic) == ("shop_info", "hours")
+    assert rule_intent("oke chốt cho tôi gặp nhân viên trực").intent == "handoff"
+
+
+def test_creator_question_forms():
+    from app.data.attributes import fold
+    from app.rag.shop_facts import ASKS_CREATOR
+    assert ASKS_CREATOR.search(fold("Bạn có nhớ bạn được tạo bởi ai không"))
+    assert not ASKS_CREATOR.search(fold("bạn là ai"))

@@ -142,3 +142,7 @@ def test_tidy_inch_marks_and_one_link():  # P0.6-6
                           "Anh/chị cần size nào ạ?")
     assert tidy("Xem https://a.b/1 và https://a.b/2.") == "Xem https://a.b/1."
     assert tidy('Dạ nhắn "gặp nhân viên" nha.') == 'Dạ nhắn "gặp nhân viên" nha.'
+
+
+def test_stored_identification_wins_over_ban():
+    assert address_form(["Bạn là ai vậy"], identified="chị") == "chị"  # P1-8: no "bạn" after a declared "chị"

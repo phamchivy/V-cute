@@ -232,3 +232,65 @@ def test_guard_flags_invented_colours():
 def test_complete_short_result_shows_every_product(jbot):
     (reply,) = jbot.say("Balo nào dưới 400k?")
     assert reply.count("• ") == 2  # the fake model picks one; the catalog has exactly two under 400k
+
+
+def test_generic_closing_question_is_dropped_and_message_starts_with_da():
+    reply = sa.Reply("Shop của em có mẫu này ạ.", [sa.Pick(0)], "Anh/chị có ưng mẫu nào không ạ?")
+    text, _ = sa.render(reply, [GROUP], fallback_sizes=[20])
+    assert text.startswith("Dạ shop của em có mẫu này ạ.") and "ưng mẫu nào" not in text
+    reply = sa.Reply("Dạ", [sa.Pick(0)], "Anh/chị đi mấy ngày ạ?")
+    assert sa.render(reply, [GROUP], fallback_sizes=[20])[0].endswith("Anh/chị đi mấy ngày ạ?")
+
+
+def test_product_already_shown_is_not_printed_again_unless_asked_about():
+    reply = sa.Reply("Dạ mẫu này bảo hành theo hãng ạ.", [sa.Pick(0, None, "Hợp đi ngắn ngày")], "")
+    text, shown = sa.render(reply, [GROUP], fallback_sizes=[20], question="cái đó có tốt không",
+                            repeated=["HP_066"], last_bot="Link: https://example.vn/066/")
+    assert text == "Dạ mẫu này bảo hành theo hãng ạ." and shown == [GROUP]
+    text, _ = sa.render(reply, [GROUP], fallback_sizes=[20], question="cái đó nặng bao nhiêu", repeated=["HP_066"])
+    assert "2.7kg" in text and "Hợp đi ngắn ngày" not in text
+
+
+def test_carry_on_claim_for_large_suitcase():
+    from app.rag.answer_guard import AnswerGuard, carry_on_claims
+    assert carry_on_claims("Dạ vali 24 inch này nhẹ, xách tay lên máy bay tiện lắm ạ.")
+    assert not carry_on_claims("Dạ vali 24 inch không xách tay được, anh/chị ký gửi nha.")
+    assert not carry_on_claims("Dạ vali 20 inch xách tay lên máy bay được ạ.")
+    assert "service" in AnswerGuard().check("Dạ vali 24 inch xách tay lên máy bay được nha.", [GROUP]).kinds
+
+
+def test_hours_claims_follow_shop_info():
+    from app.rag.answer_guard import hours_claims
+    shop = "- Nhân viên trực chat: **8h00 – 24h00** hằng ngày."
+    assert hours_claims("Dạ nhân viên shop trực 24/7 nha.", shop)
+    assert hours_claims("Dạ nhân viên trực từ 9h đến 21h ạ.", shop)
+    assert not hours_claims("Dạ nhân viên trực từ 8h đến 24h hằng ngày ạ.", shop)
+    assert not hours_claims("Dạ ship Hà Nội khoảng 2 giờ ạ.", shop)  # not about staff hours
+    assert not hours_claims("Dạ nhân viên trực 24/7 nha.", "")
+
+
+def test_drop_questions_keeps_statements():
+    assert sa.drop_questions("Dạ em hiểu ạ. Anh/chị đi mấy ngày ạ? Em sẽ tư vấn nha.") == "Dạ em hiểu ạ. Em sẽ tư vấn nha."
+
+
+def test_relaxed_colour_note_does_not_deny_the_colour():
+    from app.rag.prompt_builder import search_note
+    from app.rag.query_parser import QueryConstraints
+    from app.rag.retriever import SearchResult
+    bare = RetrievedProduct("X", "Vali X", 0.5, "Tên sản phẩm: Vali X", {})
+    note = search_note(SearchResult([bare], constraints=QueryConstraints(category="vali", colors=("hồng",)), filtered=True,
+                                    relaxed=("colors",)))
+    assert "chưa có thông tin" in note and "KHÔNG nói shop không có" in note
+
+
+def test_shop_fact_completion():
+    from app.rag.shop_facts import complete_fact, fact_value
+    shop = ("- Bán online qua Page; cửa hàng: **Ngõ 5 Hoàng Quốc Việt, Hà Nội**.\n- Hotline: **0967 384 740**.\n"
+            "- Nhân viên trực chat: **8h00 – 24h00** hằng ngày.")
+    assert fact_value(shop, "address") == "Ngõ 5 Hoàng Quốc Việt, Hà Nội"
+    assert fact_value(shop, "hours") == "8h00 – 24h00" and fact_value(shop, "contact") == "0967 384 740"
+    out = complete_fact("Dạ shop bán online qua Page ạ.", shop, "address")
+    assert out.endswith("Cửa hàng của shop ở Ngõ 5 Hoàng Quốc Việt, Hà Nội ạ.")
+    kept = "Dạ cửa hàng ở Ngõ 5 Hoàng Quốc Việt, Hà Nội ạ."
+    assert complete_fact(kept, shop, "address") == kept
+    assert complete_fact("Dạ ok", shop, "shipping") == "Dạ ok"
