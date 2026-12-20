@@ -238,9 +238,9 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] Budget sanity: never recommend a premium material (aluminium frame, PC cao cấp) for a low budget unless no alternative; say why.
 
 ## P1-4 Knowledge layer
-- [ ] `config/knowledge/*.md`, short curated sections: materials (vải, ABS, PC, ABS+PC, PP, khung nhôm: bền/nhẹ/chống vỡ/giá tương đối/hợp với ai), size guide (18–20 xách tay 1–3 ngày, 24 cho 4–7 ngày, 28+ cho >7 ngày/du học; typical cabin 7 kg — phrase as general guidance, airlines differ), anti-break advice, TSA, brands sold (from site data only, no invented claims), care tips.
-- [ ] Loaded by intent/topic (no vector search needed). Mark the files "cần chủ shop duyệt" in the report; I will review the wording.
-- [ ] Guard accepts claims that come from knowledge/shop_info; generic claims outside them must be phrased as general advice, never as shop facts.
+- [x] `config/knowledge/*.md`, short curated sections: materials (vải, ABS, PC, ABS+PC, PP, khung nhôm: bền/nhẹ/chống vỡ/giá tương đối/hợp với ai), size guide (18–20 xách tay 1–3 ngày, 24 cho 4–7 ngày, 28+ cho >7 ngày/du học; typical cabin 7 kg — phrase as general guidance, airlines differ), anti-break advice, TSA, brands sold (from site data only, no invented claims), care tips.
+- [x] Loaded by intent/topic (no vector search needed). Mark the files "cần chủ shop duyệt" in the report; I will review the wording.
+- [x] Guard accepts claims that come from knowledge/shop_info; generic claims outside them must be phrased as general advice, never as shop facts.
 
 ## P1-5 Structured generation
 - [ ] The answer model returns JSON: `message` (prose, no product facts), `products` [{`id`, `reason`}] chosen only from the candidate ids given, `ask` (optional question). Code renders product lines (display name, size, weight, key features, warranty, link) from data, then joins message + products + ask. Unknown id → dropped; invalid JSON → one retry → safe template.

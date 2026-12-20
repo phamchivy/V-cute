@@ -310,6 +310,17 @@ def update(state: ConversationState, text: str, now: Optional[float] = None) -> 
                       reference=reference, dropped=dropped, asks_size=asks_size, parsed=parsed)
 
 
+def restore_slot(state: ConversationState, turn: TurnUpdate, name: str, value: Any, set_at: Optional[int]) -> TurnUpdate:
+    """Put a slot back as it was before this turn (the message's own constraint still applies to this turn)."""
+    if value is None:
+        state.profile.pop(name, None)
+        state.set_at.pop(name, None)
+    else:
+        state.profile[name] = value
+        state.set_at[name] = set_at if set_at is not None else state.turn_count
+    return turn
+
+
 def apply_slots(state: ConversationState, turn: TurnUpdate, slots: dict[str, Any]) -> TurnUpdate:
     """Add what the router model understood and the rules missed (P1-2). Rules win: a slot the message already set
     is kept; the model never sets numbers or the material. A category from the model opens a topic only when there

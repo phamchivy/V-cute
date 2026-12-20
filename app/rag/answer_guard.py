@@ -307,8 +307,11 @@ class AnswerGuard:
         self.shop_info = shop_info
         self.shop_facts = ShopFacts.parse(shop_info)
 
-    def check(self, answer: str, products: Sequence[RetrievedProduct], customer_texts: Sequence[str] = ()) -> GuardReport:
-        context = "\n".join(p.document for p in products)
+    def check(self, answer: str, products: Sequence[RetrievedProduct], customer_texts: Sequence[str] = (),
+              knowledge: str = "") -> GuardReport:
+        """`knowledge`: the general-knowledge text given to the model this turn (P1-4): its sizes and words count as
+        sourced, like the products and the shop information."""
+        context = "\n".join(p.document for p in products) + ("\n" + knowledge if knowledge else "")
         customer = "\n".join(customer_texts)
 
         allowed = set(price_amounts(context)) | set(price_amounts(customer)) | set(price_amounts(self.shop_info))

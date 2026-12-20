@@ -215,3 +215,31 @@ def test_kids_lines_last_unless_for_a_child():
     assert [p.name for p in policy.adults_first(items, s)] == ["Vali nhựa Uzo 225", "Vali trẻ em Hùng Phát 666"]
     s.profile["user"] = "tre em"
     assert policy.adults_first(items, s)[0].name == "Vali trẻ em Hùng Phát 666"
+
+
+def test_knowledge_question_does_not_choose_the_material(bot):
+    bot.say("vali vải có gì hay")
+    assert "material" not in bot.services.store.get_state(CUSTOMER)["profile"]
+    bot.say("vali vải 24 inch")
+    assert bot.services.store.get_state(CUSTOMER)["profile"]["material"] == "vai"
+
+
+def test_new_need_searches_again():
+    s = ConversationState()
+    update(s, "Mình cần vali size 20", now=1.0)
+    turn = update(s, "Mình sợ nó bị vỡ lúc di chuyển", now=2.0)
+    assert s.profile.get("priorities")
+    plan = policy.decide(Understanding("need_advice"), s, turn, address="anh/chị", question="", facts=FACTS,
+                         has_referents=True)
+    assert plan.products == "search"
+
+
+def test_worry_about_breaking_puts_hard_shells_first():
+    from types import SimpleNamespace as P
+    items = [P(name="Vali vải 066", metadata={"materials": ["vai"]}),
+             P(name="Vali nhựa ABS", metadata={"materials": ["nhua", "abs"]}),
+             P(name="Vali PC", metadata={"materials": ["nhua", "pc"]})]
+    s = ConversationState()
+    assert [p.name for p in policy.priorities_first(items, s)] == [p.name for p in items]
+    s.profile["priorities"] = ["chong vo"]
+    assert [p.name for p in policy.priorities_first(items, s)] == ["Vali PC", "Vali nhựa ABS", "Vali vải 066"]

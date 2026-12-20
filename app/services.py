@@ -19,6 +19,7 @@ from app.llm.base import LLMClient
 from app.llm.factory import build_llm
 from app.rag.chroma_retriever import ChromaRetriever
 from app.rag.filtered_retriever import FilteredRetriever
+from app.rag.knowledge import Knowledge
 from app.rag.answer_guard import AnswerGuard
 from app.rag.prompt_builder import PromptBuilder, load_shop_info
 from app.rag.retriever import Retriever
@@ -153,6 +154,7 @@ def build_services(
         history_turns=models.get("conversation", {}).get("history_turns", 5),
         top_k=models["retrieval"].get("top_k", 4),
         router=router,
+        knowledge=Knowledge.load(settings.knowledge_dir),
     )
     services = Services(settings=settings, store=store, client=client, retriever=retriever, llm=llm,
                         orchestrator=orchestrator, handler=handler)

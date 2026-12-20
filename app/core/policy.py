@@ -161,6 +161,25 @@ def adults_first(products: Sequence[Any], state: ConversationState) -> list[Any]
     return sorted(products, key=lambda p: bool(re.search(r"\btre em\b", fold(p.name))))
 
 
+def priorities_first(products: Sequence[Any], state: ConversationState) -> list[Any]:
+    """Stable rerank by the customer's stated priority. "sợ vỡ" → PC / ABS + PC / aluminium first, fabric last
+    (live check: a worry about breaking still got the fabric suitcase first)."""
+    if "chong vo" not in (state.profile.get("priorities") or ()):
+        return list(products)
+
+    def rank(p: Any) -> int:
+        materials = set(p.metadata.get("materials") or ())
+        if materials & {"pc", "nhom"}:
+            return 0
+        if materials & {"pp"}:
+            return 1
+        if "vai" in materials:
+            return 3
+        return 2
+
+    return sorted(products, key=rank)
+
+
 # -- the policy ---------------------------------------------------------------------------------------------------
 _NO_PRODUCTS = {"smalltalk", "shop_info", "complaint", "out_of_scope", "discount", "handoff"}
 _CLOSING = ("Chỉ hỏi lại khách khi câu hỏi giúp chọn được mẫu; không lặp lại câu hỏi kết của tin trước, "
@@ -285,7 +304,8 @@ def _decide(u: Understanding, state: ConversationState, turn: TurnUpdate, *, add
         return plan
     if slot and state.clarify_count >= MAX_CLARIFY:
         plan.assumption = assumption_for(slot, state.topic)
-    plan.products = "referred" if has_referents else "search"
+    # need_advice states a new need ("sợ nó bị vỡ"): search again with it, even if "nó" points at the last product
+    plan.products = "referred" if has_referents and intent == "product_search" else "search"
     if u.asks_list:
         plan.max_products, plan.candidates = 3, 3
         lines.append("Khách muốn xem các lựa chọn: nêu tối đa 3 mẫu khác nhau rõ rệt, mỗi mẫu một dòng với điểm "

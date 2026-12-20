@@ -20,6 +20,7 @@ from app.llm.base import Completion, LLMClient, LLMError, Message
 from app.logging_setup import hash_sender
 from app.rag.answer_guard import AnswerGuard, add_link, correction_note, offer_staff, safe_answer
 from app.rag.comparison import compute_facts
+from app.rag.knowledge import Knowledge
 from app.rag.persona import address_form, fix_address, self_identification, tidy, trim_words
 from app.rag.prompt_builder import PromptBuilder, search_note
 from app.rag.retriever import RetrievedProduct, Retriever, SearchResult
@@ -121,6 +122,7 @@ class Answer:
     intent: Optional[Understanding] = None  # what the customer was doing (P1-2)
     plan: Optional[policy.Plan] = None  # what the dialogue policy decided (P1-3)
     handoff: bool = False  # the customer asked for a person (router intent): run the hand-off command
+    knowledge: list[str] = field(default_factory=list)  # knowledge sections given to the model (P1-4)
 
     @property
     def product_ids(self) -> list[str]:
@@ -134,6 +136,8 @@ class Answer:
             fields.update(plan_products=self.plan.products, plan_max=self.plan.max_products)
             if self.plan.clarify:
                 fields["clarify"] = self.plan.clarify
+        if self.knowledge:
+            fields["knowledge"] = self.knowledge
         if self.search and self.search.filtered and self.search.constraints and not self.search.constraints.is_empty():
             fields["filters"] = self.search.constraints.as_dict()
             if self.search.relaxed:
@@ -160,6 +164,7 @@ class Orchestrator:
         top_k: int = 4,
         clock: Callable[[], float] = time.time,
         router: Optional[IntentRouter] = None,
+        knowledge: Optional[Knowledge] = None,
     ):
         self.settings = settings
         self.store = store
@@ -173,6 +178,7 @@ class Orchestrator:
         self.top_k = top_k
         self._clock = clock
         self.router = router or IntentRouter(None, "", "off")
+        self.knowledge = knowledge or Knowledge({})
 
     # -- entry point (runs in a dispatcher worker, one event per customer at a time) ----------
     def handle(self, event: IncomingEvent) -> None:
@@ -262,12 +268,16 @@ class Orchestrator:
         last_bot = next((t for r, t in reversed(history) if r == "assistant"), "")
         # conversation state (P1-1): slots, topic, products shown, referents
         state = ConversationState.from_dict(self.store.get_state(customer))
+        material_before = (state.profile.get("material"), state.set_at.get("material"))
         turn = conversation.update(state, question, now=self._clock())
         # intent + slots (P1-2): rules, the router model when they are unsure
         understanding = self.router.understand(
             question, topic=state.topic, shown_names=state.shown_names, last_bot=last_bot,
             has_reference=turn.reference is not None and (bool(turn.reference.product_id) or turn.reference.kind != "code"))
         turn = conversation.apply_slots(state, turn, understanding.slots)
+        if understanding.intent in ("knowledge", "compare"):
+            # "khung nhôm có gì tốt" asks about a material, it does not choose it: later searches are not filtered
+            turn = conversation.restore_slot(state, turn, "material", *material_before)
         state.last_intent = understanding.intent
         stats = AnswerStats(router_ms=understanding.llm_ms)
 
@@ -304,8 +314,12 @@ class Orchestrator:
 
         facts = compute_facts(result.products).block() if plan.max_products > 1 else ""
         note = "\n".join(x for x in (state_note(state, turn, referred), search_note(result) if plan.products == "search" else "") if x)
+        topics = self._knowledge_topics(plan, question)
+        knowledge = self.knowledge.text(topics)
+        answer_knowledge = knowledge  # for the guard: sizes and words of the knowledge are sourced
         messages = self.prompts.build(question, result.products, history, note=note, address=address, facts=facts,
-                                      instructions=plan.instruction_text(), with_products=plan.products != "none")
+                                      instructions=plan.instruction_text(), with_products=plan.products != "none",
+                                      extra_system=self.knowledge.block(topics))
         try:
             raw = self._complete(messages, stats)
         except LLMError as exc:
@@ -314,10 +328,10 @@ class Orchestrator:
 
         names = [p.name for p in result.products]
         text = self._finish(self._polish(raw, address, names), plan, last_bot)
-        report = self.guard.check(text, result.products, customer_texts)
+        report = self.guard.check(text, result.products, customer_texts, answer_knowledge)
         if policy.premium_advice(text, plan.budget_cap):
             report.service.append("khách có ngân sách thấp: không đề xuất vali khung nhôm / nhôm nguyên khối")
-        answer = Answer(text, result.products, search=result, raw=raw, stats=stats, plan=plan)
+        answer = Answer(text, result.products, search=result, raw=raw, stats=stats, plan=plan, knowledge=topics)
         self._checked(answer, report, messages, raw, address, names, customer_texts, result)
         answer.text = self._finish(answer.text, plan, last_bot)
         if plan.products != "none" or plan.handoff_offer:
@@ -330,6 +344,16 @@ class Orchestrator:
         elif shown:
             state.clarify_count = 0
         return done(answer)
+
+    def _knowledge_topics(self, plan: policy.Plan, question: str) -> list[str]:
+        """Knowledge sections for this turn (P1-4): what the question is about; for knowledge / compare questions
+        without a clear topic, the plan's defaults for the category."""
+        if plan.products == "none" and plan.intent not in ("confused", "complaint"):
+            return []
+        found = self.knowledge.topics_for(question)
+        if plan.intent in ("knowledge", "compare") and not found:
+            found = plan.knowledge
+        return found
 
     def _finish(self, text: str, plan: policy.Plan, last_bot: str) -> str:
         """Policy clean-up of a model answer: no greeting after the first turn, no repeated closing question."""
@@ -354,7 +378,7 @@ class Orchestrator:
         query = f"{previous_user}\n{question}" if previous_user and turn.followup else question
         result = self.retriever.retrieve(query, max(self.top_k, plan.candidates), turn.constraints)
         products, dropped = policy.apply_budget(result.products, plan.budget_cap)
-        products = policy.adults_first(products, state)
+        products = policy.adults_first(policy.priorities_first(products, state), state)
         result = replace(result, products=products[: max(plan.candidates, 1)],
                          complete=result.complete and not dropped and len(products) <= plan.candidates)
         return result, []
@@ -388,7 +412,8 @@ class Orchestrator:
             second = self._polish(self._complete(retry, stats), address, names)
         except LLMError:
             second = ""
-        second_report = self.guard.check(second, result.products, customer_texts) if second else None
+        second_report = (self.guard.check(second, result.products, customer_texts, self.knowledge.text(answer.knowledge))
+                         if second else None)
         if second_report and answer.plan and policy.premium_advice(second, answer.plan.budget_cap):
             second_report.service.append("khách có ngân sách thấp: không đề xuất vali khung nhôm / nhôm nguyên khối")
         soft = {"length", "noprice"}  # an answer with only these problems is still worth sending
