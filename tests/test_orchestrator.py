@@ -348,7 +348,7 @@ def test_system_prompt_lists_what_v_cute_cannot_do(bot):
 
 def test_comparison_facts_in_prompt_and_wrong_claim_rewritten(bot):
     bot.llm.script = ["Dạ nhìn chung vali vải thường nhẹ hơn vali nhựa cùng size ạ.",
-                      "Dạ ở size 24 inch, StartUp 505 nhẹ nhất (3,1 kg) ạ."]
+                      "Dạ nặng nhẹ tùy từng mẫu ạ, anh/chị cho em biết size để em so đúng mẫu nha."]
     answer = bot.services.orchestrator.answer(CUSTOMER, "Vali vải hay vali nhựa nhẹ hơn?")
     assert "SỰ THẬT SO SÁNH" in bot.llm.calls[0][-1]["content"]
     assert answer.guard == "regenerated" and answer.problems == ["comparison"]
@@ -400,8 +400,9 @@ def test_missing_colour_is_not_repeated_on_later_turns(bot):
     bot.say("có màu tím không")
     assert "KHÔNG có sản phẩm nào đúng yêu cầu (vali nhựa, size 20 inch, màu tím)" in bot.llm.calls[-1][-1]["content"]
     bot.say("shop ở đâu vậy")
-    notes = bot.llm.calls[-1][-1]["content"].split("Sản phẩm 1:")[0]
-    assert "tím" not in notes and "KHÔNG có" not in notes
+    prompt = bot.llm.calls[-1][-1]["content"]
+    assert "Sản phẩm 1:" not in prompt  # a shop question gets no products (P1-3)
+    assert "tím" not in prompt.split("Câu hỏi của khách")[0]
 
 
 def test_trip_length_after_explicit_size(bot):

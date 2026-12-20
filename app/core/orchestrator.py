@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable, Optional
 
 from app.channels.messenger.client import BOT_METADATA, MessengerClient, SendError
@@ -13,6 +13,7 @@ from app.config import Settings
 from app.core import conversation
 from app.core.commands import Command, parse_admin_command, parse_command
 from app.core.conversation import ConversationState, TurnUpdate, mentioned, state_note
+from app.core import policy
 from app.core.intent import IntentRouter, Understanding
 from app.core.state_store import StateStore
 from app.llm.base import Completion, LLMClient, LLMError, Message
@@ -112,12 +113,14 @@ class Answer:
     products: list[RetrievedProduct] = field(default_factory=list)
     ok: bool = True  # False = fallback text was used
     search: Optional[SearchResult] = None
-    guard: str = "ok"  # ok | regenerated | trimmed | template
+    guard: str = "ok"  # ok | regenerated | trimmed | template | template_policy (fixed text, no model call)
     problems: list[str] = field(default_factory=list)  # guard findings on the first answer: price | size | english
     raw: str = ""  # first model output, before formatting (eval diagnostics)
     stats: AnswerStats = field(default_factory=AnswerStats)
     state: Optional[ConversationState] = None  # conversation state after this turn (P1-1)
     intent: Optional[Understanding] = None  # what the customer was doing (P1-2)
+    plan: Optional[policy.Plan] = None  # what the dialogue policy decided (P1-3)
+    handoff: bool = False  # the customer asked for a person (router intent): run the hand-off command
 
     @property
     def product_ids(self) -> list[str]:
@@ -127,6 +130,10 @@ class Answer:
         fields: dict = {"product_ids": self.product_ids}
         if self.intent is not None:
             fields.update(intent=self.intent.intent, intent_source=self.intent.source)
+        if self.plan is not None:
+            fields.update(plan_products=self.plan.products, plan_max=self.plan.max_products)
+            if self.plan.clarify:
+                fields["clarify"] = self.plan.clarify
         if self.search and self.search.filtered and self.search.constraints and not self.search.constraints.is_empty():
             fields["filters"] = self.search.constraints.as_dict()
             if self.search.relaxed:
@@ -225,6 +232,8 @@ class Orchestrator:
 
         self.client.typing(customer, True)
         answer = self.answer(customer, question)
+        if answer.handoff:
+            return self._on_command(customer, Command.HANDOFF, question, ctx)
         ctx.update(answer.log_fields(), llm_provider=self.llm.name)
         self.store.add_message(customer, "user", question)
         if self._safe_send(customer, answer.text, ctx):
@@ -246,66 +255,109 @@ class Orchestrator:
 
     # -- RAG -----------------------------------------------------------------------------------
     def answer(self, customer: str, question: str) -> Answer:
+        """state -> intent -> policy -> retrieval -> answer -> guard (P1-1 .. P1-3)."""
         history = self.store.recent_history(customer, self.history_turns)
         previous_users = [t for r, t in history if r == "user"]
         previous_user = previous_users[-1] if previous_users else ""
+        last_bot = next((t for r, t in reversed(history) if r == "assistant"), "")
         # conversation state (P1-1): slots, topic, products shown, referents
         state = ConversationState.from_dict(self.store.get_state(customer))
         turn = conversation.update(state, question, now=self._clock())
         # intent + slots (P1-2): rules, the router model when they are unsure
-        last_bot = next((t for r, t in reversed(history) if r == "assistant"), "")
         understanding = self.router.understand(
             question, topic=state.topic, shown_names=state.shown_names, last_bot=last_bot,
             has_reference=turn.reference is not None and (bool(turn.reference.product_id) or turn.reference.kind != "code"))
         turn = conversation.apply_slots(state, turn, understanding.slots)
         state.last_intent = understanding.intent
-        # follow-ups ("cái đó giá sao?") carry little product signal: search with the previous user turn too
-        query = f"{previous_user}\n{question}" if previous_user and turn.followup else question
-        stats = AnswerStats()
-        if understanding.source == "llm" or understanding.llm_ms:
-            stats.router_ms = understanding.llm_ms
-        t = time.perf_counter()
-        try:
-            referred = self._referents(turn, state)
-            focus = referred[0] if len(referred) == 1 else None
-            if referred:
-                result = SearchResult(referred, constraints=turn.constraints)
-            else:
-                result = self.retriever.retrieve(query, self.top_k, turn.constraints)
-        except Exception:
-            log.exception("retrieval failed")
-            self.store.save_state(customer, state.to_dict())
-            return Answer(FALLBACK_TEXT, ok=False, stats=stats)
-        stats.embed_ms = result.embed_ms
-        stats.retrieve_ms = max((time.perf_counter() - t) * 1000 - result.embed_ms, 0.0)
+        stats = AnswerStats(router_ms=understanding.llm_ms)
+
         customer_texts = [*previous_users, question]
         identified = self_identification(question)
         if identified:
             self.store.set_address(customer, identified)
         address = address_form(customer_texts, identified or self.store.get_address(customer))
-        facts = compute_facts(result.products).block()
-        note = "\n".join(x for x in (state_note(state, turn, referred), search_note(result)) if x)
-        messages = self.prompts.build(question, result.products, history, note=note, address=address, facts=facts)
+
+        def done(answer: Answer) -> Answer:
+            answer.state, answer.intent = state, understanding
+            self.store.save_state(customer, state.to_dict())
+            return answer
+
+        if understanding.intent == "handoff":
+            return done(Answer("", handoff=True, stats=stats))
+
+        # dialogue policy (P1-3)
+        referred_hint = turn.reference is not None and (bool(turn.reference.product_id) or bool(turn.reference.codes))
+        plan = policy.decide(understanding, state, turn, address=address, question=question,
+                             facts=self.guard.shop_facts, has_referents=referred_hint)
+        if plan.template:
+            return done(Answer(plan.template, guard="template_policy", stats=stats, plan=plan))
+
+        t = time.perf_counter()
+        try:
+            result, referred = self._products_for(plan, turn, state, question, previous_user)
+        except Exception:
+            log.exception("retrieval failed")
+            return done(Answer(FALLBACK_TEXT, ok=False, stats=stats, plan=plan))
+        stats.embed_ms = result.embed_ms
+        stats.retrieve_ms = max((time.perf_counter() - t) * 1000 - result.embed_ms, 0.0)
+        focus = referred[0] if len(referred) == 1 else None
+
+        facts = compute_facts(result.products).block() if plan.max_products > 1 else ""
+        note = "\n".join(x for x in (state_note(state, turn, referred), search_note(result) if plan.products == "search" else "") if x)
+        messages = self.prompts.build(question, result.products, history, note=note, address=address, facts=facts,
+                                      instructions=plan.instruction_text(), with_products=plan.products != "none")
         try:
             raw = self._complete(messages, stats)
         except LLMError as exc:
             log.warning("llm failed, sending fallback", extra={"llm_provider": exc.provider, "error": exc.kind})
-            self.store.save_state(customer, state.to_dict())
-            return Answer(FALLBACK_TEXT, result.products, ok=False, search=result, stats=stats)
+            return done(Answer(FALLBACK_TEXT, result.products, ok=False, search=result, stats=stats, plan=plan))
 
         names = [p.name for p in result.products]
-        text = self._polish(raw, address, names)
+        text = self._finish(self._polish(raw, address, names), plan, last_bot)
         report = self.guard.check(text, result.products, customer_texts)
-        answer = Answer(text, result.products, search=result, raw=raw, stats=stats)
+        if policy.premium_advice(text, plan.budget_cap):
+            report.service.append("khách có ngân sách thấp: không đề xuất vali khung nhôm / nhôm nguyên khối")
+        answer = Answer(text, result.products, search=result, raw=raw, stats=stats, plan=plan)
         self._checked(answer, report, messages, raw, address, names, customer_texts, result)
-        answer.text = offer_staff(answer.text, question, address, self.guard.shop_info)
+        answer.text = self._finish(answer.text, plan, last_bot)
+        if plan.products != "none" or plan.handoff_offer:
+            answer.text = offer_staff(answer.text, question, address, self.guard.shop_info)
         answer.text = add_link(answer.text, question, result.products)
-        conversation.record_shown(state, mentioned(answer.text, result.products),
-                                  focus=(focus.id, focus.name) if focus is not None else None)
-        self.store.save_state(customer, state.to_dict())
-        answer.state = state
-        answer.intent = understanding
-        return answer
+        shown = mentioned(answer.text, result.products)
+        conversation.record_shown(state, shown, focus=(focus.id, focus.name) if focus is not None else None)
+        if plan.clarify:
+            state.clarify_count += 1
+        elif shown:
+            state.clarify_count = 0
+        return done(answer)
+
+    def _finish(self, text: str, plan: policy.Plan, last_bot: str) -> str:
+        """Policy clean-up of a model answer: no greeting after the first turn, no repeated closing question."""
+        if not plan.greet:
+            text = policy.strip_regreeting(text)
+        return policy.vary_closing(text, last_bot)
+
+    def _products_for(self, plan: policy.Plan, turn: TurnUpdate, state: ConversationState, question: str,
+                      previous_user: str) -> tuple[SearchResult, list[RetrievedProduct]]:
+        """The candidate products of this turn, as the plan says: none, the referred ones, the ones just shown, or a
+        catalog search (follow-ups search with the previous user turn too)."""
+        if plan.products == "none":
+            return SearchResult([], constraints=turn.constraints), []
+        referred = self._referents(turn, state) if plan.products in ("referred", "search", "shown") else []
+        if referred:
+            return SearchResult(referred[: max(plan.candidates, 1)], constraints=turn.constraints), referred
+        if plan.products in ("shown", "referred"):
+            ids = ([state.focus] if state.focus and plan.max_products == 1 else []) + state.shown
+            shown = [p for p in (self.retriever.get(pid) for pid in dict.fromkeys(ids)) if p is not None]
+            if shown:
+                return SearchResult(shown[: max(plan.candidates, 1)], constraints=turn.constraints), []
+        query = f"{previous_user}\n{question}" if previous_user and turn.followup else question
+        result = self.retriever.retrieve(query, max(self.top_k, plan.candidates), turn.constraints)
+        products, dropped = policy.apply_budget(result.products, plan.budget_cap)
+        products = policy.adults_first(products, state)
+        result = replace(result, products=products[: max(plan.candidates, 1)],
+                         complete=result.complete and not dropped and len(products) <= plan.candidates)
+        return result, []
 
     def _referents(self, turn: TurnUpdate, state: ConversationState) -> list[RetrievedProduct]:
         """The products a referent points to ("cái đó", "mẫu thứ 2", "con 620", "so sánh 620 với 2103"), from the
@@ -337,6 +389,8 @@ class Orchestrator:
         except LLMError:
             second = ""
         second_report = self.guard.check(second, result.products, customer_texts) if second else None
+        if second_report and answer.plan and policy.premium_advice(second, answer.plan.budget_cap):
+            second_report.service.append("khách có ngân sách thấp: không đề xuất vali khung nhôm / nhôm nguyên khối")
         soft = {"length", "noprice"}  # an answer with only these problems is still worth sending
         if second_report and second_report.ok:
             answer.text, answer.guard = second, "regenerated"

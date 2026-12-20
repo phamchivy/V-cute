@@ -105,8 +105,10 @@ _NEED = (r"\btu van\b", r"\b(?:muon|can|dinh|tinh) (?:mua|tim|chon|sam)\b", r"\b
          r"\bso (?:vo|be|hong|bi)\b|\bso\b.{0,15}\b(?:vo|be|mop|tray|hong)\b", r"\bchac chan\b|\bchat luong\b|\bben\b")
 _OUT = (r"\b(?:thoi tiet|bong da|nau an|tinh toan|lap trinh|code|chinh tri|chung khoan|crypto|bitcoin|xo so|ve may bay|dat phong|khach san)\b",
         r"\bmua (?:v-?cute|ban|bot)\b|\bban (?:co )?(?:nguoi yeu|bao nhieu tuoi|an com)\b")
-_DETAIL = (r"\b(?:mau|size|kich thuoc|nang|trong luong|chat lieu|bao hanh|tinh nang|co tsa|khoa tsa|banh xe|dung tich|"
-           r"chua (?:duoc )?bao nhieu|may kg|link)\b",)
+# "mau" is both "màu" (colour) and "mẫu" (model) once folded: colour is matched on the accented text
+_DETAIL = (r"\b(?:mau sac|may mau|mau gi|size|kich thuoc|nang|trong luong|chat lieu|bao hanh|tinh nang|co tsa|khoa tsa|"
+           r"banh xe|dung tich|chua (?:duoc )?bao nhieu|may kg|link)\b",)
+_COLOUR_WORD = re.compile(r"\b(?:màu|mầu)\b")
 _ASKS_LIST = r"\b(?:nhung (?:loai|mau|dong|hang)|cac (?:loai|mau|dong|hang)|co (?:nhung )?(?:loai|mau|dong) nao|liet ke|tat ca)\b"
 
 
@@ -178,7 +180,10 @@ def rule_intent(text: str, *, has_shown: bool = False, has_reference: bool = Fal
         return sure("product_detail")
     if _LIGHT.search(t):
         return sure("product_search")  # "loại nhẹ"
-    if has_shown and words <= 8 and _any(t, *_DETAIL) and not (c.category or c.material or c.size_inch):
+    if c.sort:
+        return sure("product_search")  # "mẫu rẻ nhất trong đó", "loại nào nhẹ nhất"
+    if (has_shown and words <= 8 and (_any(t, *_DETAIL) or _COLOUR_WORD.search(raw.lower()))
+            and not (c.category or c.material or c.size_inch or c.colors)):
         return sure("product_detail")
     if _has_constraints(c):
         if _any(t, *_NEED) and not (c.material or c.size_inch or c.features or c.price_max):

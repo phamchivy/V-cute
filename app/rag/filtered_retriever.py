@@ -252,6 +252,7 @@ class FilteredRetriever(Retriever):
             metadata={
                 "family": group[0].family,
                 "category": group[0].category,
+                "materials": sorted(set().union(*(i.materials for i in group))),
                 "variants": [{"id": i.product.id, "name": i.product.name, "price": i.price,
                               "size_inch": i.size_inch, "weight_kg": i.weight_kg, "family_name": i.family_name,
                               "material": "vai" if "vai" in i.materials else "nhua" if "nhua" in i.materials else ""}

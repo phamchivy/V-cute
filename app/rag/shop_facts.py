@@ -131,3 +131,6 @@ def service_claims(answer: str, facts: ShopFacts, question: str = "") -> list[st
     if facts.creator and fold(facts.creator) in fold(answer) and not _ASKS_CREATOR.search(fold(question)):
         found.append("nhắc tên người tạo/quản lý khi khách không hỏi")
     return list(dict.fromkeys(found))
+
+
+ASKS_CREATOR = _ASKS_CREATOR  # used by the dialogue policy (identity answers)

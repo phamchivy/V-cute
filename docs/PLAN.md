@@ -227,15 +227,15 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] Tests: every customer message in the Phase F transcript has an expected intent (fixture file), ≥ 90 % correct.
 
 ## P1-3 Dialogue policy (deterministic, in code)
-- [ ] Decide per turn: retrieve or not; how many products; ask or answer.
+- [x] Decide per turn: retrieve or not; how many products; ask or answer.
   - greeting/identity/capability/smalltalk/thanks/bye/shop_info/complaint: **no products**. Greeting only on the first turn of a session; later turns never re-greet.
   - need_advice with missing key slots (purpose/trip_days or size, carry, priority): ask **one** short question; max 2 clarifying turns in a row, then recommend with stated assumptions.
   - product_search/advice with enough slots: **1 main pick + reason tied to the customer's profile**, optional 1 alternative ("nếu anh/chị ưu tiên … thì …"). Up to 3 only when the customer asks for a list ("có những loại nào", "so sánh các dòng").
   - knowledge/compare: answer the question first (from knowledge, P1-4), then at most 1–2 products as examples, only if relevant.
   - price/discount/photo/order/wholesale: answer what is known (shop_info), then hand-off (P1-6); for `order`, confirm model + size and ask the customer to leave phone/address for staff (optional, not required).
   - complaint/confused: apologise briefly, restate what was understood, ask one question; no product dump.
-- [ ] Closing line: vary; only when it moves the sale forward; no fixed "Anh/chị cần size nào ạ? 😊".
-- [ ] Budget sanity: never recommend a premium material (aluminium frame, PC cao cấp) for a low budget unless no alternative; say why.
+- [x] Closing line: vary; only when it moves the sale forward; no fixed "Anh/chị cần size nào ạ? 😊".
+- [x] Budget sanity: never recommend a premium material (aluminium frame, PC cao cấp) for a low budget unless no alternative; say why.
 
 ## P1-4 Knowledge layer
 - [ ] `config/knowledge/*.md`, short curated sections: materials (vải, ABS, PC, ABS+PC, PP, khung nhôm: bền/nhẹ/chống vỡ/giá tương đối/hợp với ai), size guide (18–20 xách tay 1–3 ngày, 24 cho 4–7 ngày, 28+ cho >7 ngày/du học; typical cabin 7 kg — phrase as general guidance, airlines differ), anti-break advice, TSA, brands sold (from site data only, no invented claims), care tips.

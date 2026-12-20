@@ -167,7 +167,8 @@ STAFF_REQUESTS: tuple[tuple[str, Optional[str], str], ...] = (
     ("photo", r"\b(?:gửi|xem|chụp)\b.{0,20}\b(?:ảnh|hình)\b", r"\b(?:gui|xem|chup)\b.{0,20}\bhinh\b"),
     ("discount", None, r"\b(?:giam gia|bot (?:gia|cho|duoc|chut)|khuyen mai|chiet khau|gia tot|uu dai|freeship)\b"),
     ("order", None, r"\b(?:dat (?:hang|mua|giup|ho|1|mot)|chot don|len don|mua (?:ngay|luon)|lay (?:1|mot) cai)\b"),
-    ("stock", None, r"\b(?:con hang|het hang|co san|san hang)\b"),
+    # "còn hàng" (stock) and "còn hãng" (brand) fold to the same text: folded only with a question word after it
+    ("stock", r"còn hàng|hết hàng|có sẵn|sẵn hàng", r"\b(?:het hang|san hang|con hang (?:khong|ko|k|ha|a)\b)"),
     ("shipping", None, r"\b(?:ship|giao hang|van chuyen|phi ship|cod|bao lau (?:thi )?(?:nhan|toi|den)|"
                        r"may ngay (?:thi )?(?:nhan|toi|den|giao))\b"),
     ("contact", None, r"\b(?:dia chi|o dau|cua hang|so dien thoai|sdt|hotline|zalo|goi (?:dien|cho))\b"),

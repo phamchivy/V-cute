@@ -33,7 +33,9 @@ PURPOSES = {
     "du lich": r"\bdu lich\b|\bdi choi\b|\bnghi duong\b|\bphuot\b|\bve que\b|\bdi bien\b",
     "xuat khau lao dong": r"\bxuat khau lao dong\b|\bxkld\b|\bdi lao dong\b",
 }
-CARRY = {"xach tay": r"\bxach tay\b|\blen may bay\b|\bcabin\b|\bmang len may bay\b", "ky gui": r"\bky gui\b"}
+CARRY = {"xach tay": r"\bxach tay\b|\blen may bay\b|\bcabin\b|\bmang len may bay\b|"
+                     r"\b(?:size|co|loai|vali|mau) (?:nho|be|mini)\b",
+         "ky gui": r"\bky gui\b|\b(?:size|co|loai|vali) (?:lon|to|dai)\b"}
 USERS = {"tre em": r"\btre em\b|\bcho (?:be|con|chau)\b|\bcon (?:gai|trai)\b|\bbe (?:gai|trai)\b|\bem be\b",
          "nguoi lon": r"\bnguoi lon\b"}
 PRIORITIES = {
@@ -177,6 +179,16 @@ def extract_profile(text: str) -> dict[str, Any]:
     return out
 
 
+_MATERIAL_WORDS = re.compile(r"\b(?:vai|nhua|abs|pc|pp|khung nhom|nhom|da)\b")
+
+
+def _several_materials(t: str) -> bool:
+    found = {m.group(0) for m in _MATERIAL_WORDS.finditer(t)}
+    if "khung nhom" in found:
+        found.discard("nhom")
+    return len(found) >= 2
+
+
 def find_reference(text: str, state: ConversationState) -> Optional[Reference]:
     """'cái đó' -> focus (or the only product shown); 'mẫu thứ 2' -> shown[1]; 'con 620' -> the shown product with
     that model number, or a code to look up in the catalog."""
@@ -272,8 +284,8 @@ def update(state: ConversationState, text: str, now: Optional[float] = None) -> 
         state.profile.pop("size", None)
     if parsed.size_inch is not None:
         put("size", parsed.size_inch)
-    if parsed.material:
-        put("material", parsed.material)
+    if parsed.material and not _several_materials(t):
+        put("material", parsed.material)  # "khung nhôm vs vali vải" compares, it does not choose
     if parsed.price_min is not None or parsed.price_max is not None:
         put("budget_min", parsed.price_min)
         put("budget_max", parsed.price_max)
@@ -300,7 +312,8 @@ def update(state: ConversationState, text: str, now: Optional[float] = None) -> 
 
 def apply_slots(state: ConversationState, turn: TurnUpdate, slots: dict[str, Any]) -> TurnUpdate:
     """Add what the router model understood and the rules missed (P1-2). Rules win: a slot the message already set
-    is kept; the model never sets numbers. A category from the model opens a topic only when there is none."""
+    is kept; the model never sets numbers or the material. A category from the model opens a topic only when there
+    is none."""
     if not slots:
         return turn
     now = state.turn_count
@@ -309,9 +322,8 @@ def apply_slots(state: ConversationState, turn: TurnUpdate, slots: dict[str, Any
         if name in slots and state.set_at.get(name) != now:
             state.profile[name] = slots[name]
             state.set_at[name] = now
-    if slots.get("material") and not parsed.material:
-        state.profile["material"] = slots["material"]
-        state.set_at["material"] = now
+    # no material from the model: it is a hard filter, and the model copied the material of the product just shown
+    # into its slots (live replay: "vải" appeared without the customer saying it)
     if slots.get("category") and not state.topic:
         state.topic = slots["category"]
     return replace(turn, constraints=constraints_for(state, parsed))
@@ -322,6 +334,8 @@ def constraints_for(state: ConversationState, parsed: QueryConstraints) -> Query
     p = state.profile
     days = p.get("trip_days")
     sizes = trip_sizes(days) if days is not None else parsed.trip_sizes
+    if not sizes and p.get("carry") and p.get("size") is None and parsed.size_inch is None:
+        sizes = TRIP_SHORT if p["carry"] == "xach tay" else TRIP_LONG  # "size nhỏ" / "ký gửi": soft size ranking
     budget = (p.get("budget_min"), p.get("budget_max"))
     return replace(
         parsed,

@@ -11,6 +11,8 @@ from app.rag.retriever import RetrievedProduct, SearchResult
 
 SECTION = "[PRODUCT_RECOMMENDATION]"
 NO_PRODUCTS = "(Không tìm thấy sản phẩm nào khớp trong kho dữ liệu của shop.)"
+NO_PRODUCTS_TURN = "(Lượt này không giới thiệu sản phẩm.)"
+DEFAULT_INSTRUCTIONS = ("- Giới thiệu tối đa 3 sản phẩm phù hợp nhất, trả lời đúng câu khách hỏi; chỉ hỏi lại khi cần.")
 ROLE_MAP = {"user": "user", "assistant": "assistant", "staff": "assistant"}
 STAFF_PREFIX = "[Tin nhắn do nhân viên shop gửi, không phải V-Cute]"
 
@@ -114,10 +116,11 @@ class PromptBuilder:
         self.template = _load_section(templates, SECTION)
 
     @staticmethod
-    def format_products(products: Sequence[RetrievedProduct], note: str = "", facts: str = "") -> str:
+    def format_products(products: Sequence[RetrievedProduct], note: str = "", facts: str = "",
+                        no_products: str = NO_PRODUCTS) -> str:
         body = (
             "\n\n".join(f"Sản phẩm {i}:\n{p.document}" for i, p in enumerate(products, 1))
-            if products else NO_PRODUCTS
+            if products else no_products
         )
         if facts and products:
             body = f"{body}\n\n{facts}"
@@ -131,8 +134,12 @@ class PromptBuilder:
         note: str = "",
         address: str = "anh/chị",
         facts: str = "",
+        instructions: str = "",
+        with_products: bool = True,
+        extra_system: str = "",
     ) -> list[Message]:
-        messages: list[Message] = [{"role": "system", "content": self.system_prompt}]
+        system = f"{self.system_prompt}\n\n{extra_system}" if extra_system else self.system_prompt
+        messages: list[Message] = [{"role": "system", "content": system}]
         for role, text in history:
             if role in ROLE_MAP and text:
                 # staff replies are labelled so the model does not take over the staff persona
@@ -140,9 +147,11 @@ class PromptBuilder:
                 messages.append({"role": ROLE_MAP[role], "content": content})
         user = self.template.format(
             system_prompt="",  # older templates had this placeholder; the system prompt now has its own message
-            retrieved_products=self.format_products(products, note, facts),
+            retrieved_products=self.format_products(products, note, facts,
+                                                    NO_PRODUCTS if with_products else NO_PRODUCTS_TURN),
             user_question=question,
             address=address,
+            turn_instructions=instructions or DEFAULT_INSTRUCTIONS,
         ).strip()
         messages.append({"role": "user", "content": user})
         return messages

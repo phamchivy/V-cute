@@ -189,3 +189,11 @@ def test_state_round_trips_through_sqlite(tmp_path):
     store.reset_state("u1")
     assert store.get_state("u1") == {}
     store.close()
+
+
+def test_comparing_two_materials_does_not_choose_one():
+    s = ConversationState()
+    run(s, "oke thế nếu phải lựa chọn khung nhôm vs vali vải thì tôi cần chọn cái nào tại sao")
+    assert "material" not in s.profile
+    run(s, "vali khung nhôm có gì tốt")
+    assert s.profile["material"] == "nhom"
