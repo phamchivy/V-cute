@@ -1,14 +1,14 @@
 # V-cute — CLAUDE.md (repo)
 
 Vietnamese RAG chatbot on Facebook Messenger for Hùng Phát (luggage/bags seller).
-Goal now: a stable P0 that can run a 1-week live test on one Page. Keep it simple; anything beyond P0 is out of scope.
+Goal now: P1 done (dialogue state, policy, structured answers, truthful hand-off); next is the 1-week live test on one Page. Keep it simple.
 Task list and progress: `docs/PLAN.md` (update checkboxes as you go).
 
 ## Environment (dev = home WSL, since P0.6)
 - Home PC, WSL2 Ubuntu, repo at `~/V-cute` (Linux filesystem; never work under `/mnt/c`). Direct internet: PyPI, Docker Hub, Hugging Face, OpenRouter.
 - No sudo. `python3-venv` is not installed, so the venv is made with `uv venv --seed --python /usr/bin/python3 .venv` (same Python 3.10 as the Dockerfile). torch: CPU wheel (`--index-url https://download.pytorch.org/whl/cpu`), then `requirements.lock.txt` + `requirements-dev.txt`.
 - Docker works from WSL without sudo. Default base image / PyPI; build the CPU image (`TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu`, set in `.env`).
-- LLM: **OpenRouter** (`llm.active: openrouter`, model `qwen/qwen3-14b`, thinking off), key in `.env` as `OPENROUTER_API_KEY`. The company GLM gateway is not reachable from home: the `glm` provider stays in `config/models.yaml`, inactive. Never hardcode keys/URLs.
+- LLM: **OpenRouter** (`llm.active: openrouter`, model `qwen/qwen3-14b`, thinking off; P1-8 recommends trying `deepseek/deepseek-v4-flash` via `OPENROUTER_MODEL`), key in `.env` as `OPENROUTER_API_KEY`. The company GLM gateway is not reachable from home: the `glm` provider stays in `config/models.yaml`, inactive. Never hardcode keys/URLs.
 - Embedding model: BAAI/bge-m3 (1024-dim) downloaded to `./models/bge-m3` (`EMBEDDING_MODEL_PATH`); loaded by path, offline at runtime.
 - Facebook is not set up yet (next phase) → Messenger is always mocked in dev.
 - Product data: real crawl of hungphat-jsc.com when available (`DATA_PATH`), else the fixture `tests/fixtures/sample_products.json`.
@@ -18,26 +18,41 @@ Task list and progress: `docs/PLAN.md` (update checkboxes as you go).
 - LLM: GLM via the OpenAI-compatible gateway (`GLM_BASE_URL`, `GLM_API_KEY`, `LLM_ACTIVE=glm`); see the user-level CLAUDE.md there.
 - bge-m3 is on disk; set `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`.
 
-## Target structure
+## Structure (P1)
+Per customer message: **state → intent → policy → retrieval / knowledge → structured answer → render → guard**.
 ```
 app/
   main.py              Flask app factory (only entrypoint)
   config.py            pydantic-settings: .env + config/models.yaml
-  channels/messenger/  webhook.py (verify, HMAC check, ack 200, submit to executor)
-                       client.py (Send API, retry 429/5xx, split >2000 chars)
-                       formatter.py (from facebook_bot/core/response_formatter.py)
-  core/                orchestrator.py (commands → handoff → RAG → send)
-                       state_store.py (SQLite WAL: history, bot_enabled, paused_until, processed mids)
-                       commands.py
-  llm/                 base.py (chat(messages)->str), openai_compat.py, ollama.py, factory.py
-  rag/                 retriever.py (interface), chroma_retriever.py, prompt_builder.py
-  data/schema.py       Product schema (shared contract with crawler)
-pipelines/crawl/       former crawl_data/ (keep logic as is)
-pipelines/ingest.py    former scripts 01–03: products → embeddings → Chroma
-tests/                 fixtures/sample_products.json, fixtures/fb_payloads/*.json, test_*.py
-config/models.yaml, config/prompts/
-Dockerfile, docker-compose.yml, .env.example, .dockerignore
+  services.py          wiring (store, retriever, LLM, router, knowledge, notifier, orchestrator)
+  channels/messenger/  webhook.py (verify, HMAC, ack 200, executor), client.py (Send API), formatter.py
+  core/
+    orchestrator.py    commands → hand-off/pause → answer() → alerts → send; answer(): the pipeline above
+    conversation.py    P1-1 per-sender state: slots (size, trip, budget, material, priorities...), topic, shown, focus, referents
+    intent.py          P1-2 intents + slots: rules first, strict-JSON router model when unsure (llm.router in models.yaml)
+    policy.py          P1-3 deterministic plan: template / clarify (one question) / products (how many) / budget / reranks
+    notifier.py        P1-6 staff alerts (Telegram optional, null otherwise), truthful hand-off wording, staff hours
+    state_store.py     SQLite WAL: history, bot_enabled, paused_until, handoff_at/staff_at, mids, conversation_state
+    commands.py
+  llm/                 base.py, openai_compat.py, ollama.py, factory.py (only place that picks a provider)
+  rag/
+    filtered_retriever.py  hard filters over the whole catalog + dense ranking; size variants grouped per line
+    knowledge.py       P1-4 config/knowledge/*.md sections chosen by topic (no vector search)
+    prompt_builder.py  system prompt + shop_info + knowledge + candidates [P1].. + turn instructions
+    structured.py      P1-5 JSON {message, products:[{id,size,reason}], ask} → product lines rendered from data
+    answer_guard.py    checks the model's own words: prices, sizes, warranty, shop facts, promises, contact,
+                       colours, hours, carry-on size, English, internal ids; one corrected retry, then a template
+    shop_facts.py      parsed config/shop_info.md (durations, free ship, payments, hours, fact lines)
+  data/schema.py       Product schema (shared contract with crawler), hygiene.py (catalog clean-up)
+pipelines/crawl/       crawler; pipelines/ingest.py (products [+ price sheet] → embeddings → Chroma)
+pipelines/price_sheet.py  P1-7 shop sheet (sku,name,size,price,colors,in_stock,note) merged at ingest
+scripts/               eval_questions.py (single-turn), eval_intents.py, eval_conversations.py (P1-8, LLM judge)
+config/                models.yaml, prompts/, shop_info.md (source of truth about the shop), knowledge/*.md
+tests/                 fixtures/, eval/*.yaml (synthetic, committed), eval/local/ (real transcripts, gitignored)
 ```
+- Facts come from data, never from the model: product lines are rendered by `structured.py`; shop facts from
+  `shop_info.md`; general advice from `config/knowledge`. The model writes the connecting prose and picks products.
+- Real customer text (exports in `state/`, `tests/eval/local/`) is never committed.
 
 ## Decisions (do not revisit without asking)
 - Keep Flask. Gunicorn `-w 1 --threads 8` (single process: in-process executor, per-sender locks, SQLite).
@@ -63,7 +78,8 @@ Dockerfile, docker-compose.yml, .env.example, .dockerignore
 ```
 . .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
-python -m pipelines.ingest            # build index from DATA_PATH
+python -m pipelines.ingest [--data products.json] [--price-sheet data/input/price_sheet.csv]
+python -m scripts.eval_conversations --judge [--phase-f state/conversations-*.md]   # P1-8
 pytest -q
 gunicorn -w 1 --threads 8 -b 0.0.0.0:8000 "app.main:create_app()"
 docker compose up -d                  # app (+ tunnel at deploy)

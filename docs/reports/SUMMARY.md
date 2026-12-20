@@ -1,3 +1,64 @@
+# V-Cute summary
+
+## P1 (home WSL, OpenRouter, real catalog): 2026-12-20
+
+Branch `p1` (from `p0.6`), one commit per task, reports in `docs/reports/P1-*.md`. Tests: **680 passed, 2 skipped**.
+
+Phase F showed that the P0.6 bot:
+- answered with ~3 products every turn and repeated its greeting;
+- forgot what the customer had said;
+- invented shop facts and colours;
+- said "em đã báo nhân viên" when nobody had been told.
+
+P1 rebuilds the turn as a pipeline. Code decides; the model only writes the connecting prose.
+
+| Task | What changed | Report |
+| --- | --- | --- |
+| P1-0 | Identity "Vali giá tốt"; `shop_info.md` is the source of truth (service guard); catalog clean-up (176 fixes); no internal ids | P1-0.md |
+| P1-1 | Per-customer conversation state: slots, topic, products shown, focus; referents ("cái đó", "con 620", "mẫu thứ 2") | P1-1.md |
+| P1-2 | Intents + slots: rules, plus a strict-JSON router model when unsure. Intent accuracy 98% synthetic / 100% real (auto mode) | P1-2.md |
+| P1-3 | Deterministic dialogue policy: fixed texts, one clarifying question, 1 main pick (+1), no re-greeting, varied closing, budget sanity | P1-3.md |
+| P1-4 | Curated knowledge (`config/knowledge/*.md`, **cần chủ shop duyệt**) loaded by topic | P1-4.md |
+| P1-5 | Structured answers: the model returns JSON picks by label; product lines (size, price when listed, kg, features, warranty, link) are rendered from data; the guard checks only the model's words | P1-5.md |
+| P1-6 | Truthful hand-off: pluggable notifier (Telegram optional), wording by delivery and staff hours, auto-resume note, order/wholesale/price alerts | P1-6.md |
+| P1-7 | Price / colour / stock sheet (CSV, optional XLSX) merged at ingest with a report; template in `data/input/` | P1-7.md |
+| P1-8 | Conversation eval: 18 scripted scenarios + Phase F replay (local only), rule checks, LLM judge with cost; 11 fixes found by it; model comparison | P1-8.md |
+| P1-9 | CLAUDE.md architecture, DEPLOY.md (Telegram, shop content, price sheet, VPS 2 vCPU / 4 GB), `./config` mounted read-only | P1-9.md |
+
+### Where the bot stands (P1-8)
+- **Scripted conversations:**
+  - rule checks pass 35/36 (97%);
+  - judge, 0–2: answered 1.66, products 1.60, asking 1.69, tone 1.26.
+- **Phase F replay:**
+  - rule checks pass 56/57 (98%);
+  - judge: answered 1.36, products 1.29, asking 1.32, tone 1.04;
+  - these are long conversations where testers probed the bot.
+- **Single-turn sets:** fixture 81%, real 81%. This is lower than 96% at P0.6 because P1 changed old expectations on purpose: shop info now answers warranty, hours and hotline, and each turn shows one main pick instead of a list.
+- **Latency:** p50 ≈ 2–2.5 s per reply.
+- **Cost:** ≈ $0.65 per 1,000 messages with qwen3-14b, ≈ $0.49 with deepseek-v4-flash.
+- **Judge cost:** ≈ $0.39 per run; about $1.55 spent in total.
+
+### Open points / needs the owner
+1. **Review `config/knowledge/*.md`.** See the list in P1-4.md. These files are written as general advice and need the owner's wording.
+2. **Telegram is not configured.** The secrets file has no token, so the null notifier is active and the bot never says "đã báo". Set `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID` to enable alerts (DEPLOY.md §6).
+3. **No prices, stock or colours on the site.** Fill `data/input/price_sheet_template.csv`, dry run, re-ingest (DEPLOY.md §5b).
+4. **Answer model:** P1-8 recommends trying `deepseek/deepseek-v4-flash` (`OPENROUTER_MODEL`). It is better on the scripted judge scores and ~25% cheaper, based on one run each.
+5. **Phase F weak spots:**
+   - near-identical answers to repeated questions;
+   - colour questions the data cannot answer;
+   - "other brands" questions.
+6. **Rotate the secrets used during Phase F:** OpenRouter key, Page token, app secret, ngrok authtoken.
+
+### How to run (P1)
+```
+. .venv/bin/activate
+pytest -q
+python -m pipelines.ingest --data data/input/hungphat_products_20261219.json --chroma data/chroma [--price-sheet ...]
+python -m scripts.eval_conversations --judge [--answer-model deepseek/deepseek-v4-flash] [--phase-f state/conversations-*.md]
+python -m scripts.eval_questions --score --catalog real
+docker compose up -d   # config/ is mounted: edit shop_info.md / knowledge, then docker compose restart app
+```
+
 # P0 + P0.5 + P0.6 summary
 
 ## P0.6 (home WSL, OpenRouter, real catalog): 2026-12-19

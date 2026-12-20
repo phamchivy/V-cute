@@ -263,5 +263,6 @@ no secrets in output/commits, blocked → note in `docs/PLAN.md`, skip, continue
 - [x] Optionally compare answer models (qwen3-14b vs one larger model on OpenRouter) on the same eval: quality, latency, cost per 1,000 messages; recommend one.
 
 ## P1-9 Hand-off
-- [ ] Update `CLAUDE.md` (architecture: state → intent → policy → retrieval/knowledge → structured answer → render → guard), `docs/DEPLOY.md` (Telegram vars, shop_info, price sheet, VPS notes: 2 vCPU / 4 GB RAM minimum).
-- [ ] Commit, push branch `p1` (or export release), copy reports to the Windows folder given in the prompt.
+- [x] Update `CLAUDE.md` (architecture: state → intent → policy → retrieval/knowledge → structured answer → render → guard), `docs/DEPLOY.md` (Telegram vars, shop_info, price sheet, VPS notes: 2 vCPU / 4 GB RAM minimum).
+- [x] Commit, push branch `p1` (or export release), copy reports to the Windows folder given in the prompt.
+- Blocked (part): push needs the owner's git credentials (this shell has none): run `git push origin p1`.

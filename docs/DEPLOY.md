@@ -1,4 +1,4 @@
-# V-cute — deploy guide (P0, one Page, 1-week live test)
+# V-cute — deploy guide (P0/P1, one Page, 1-week live test)
 
 Audience: whoever runs the bot on a Linux host with Docker. Everything runs from the repo root.
 
@@ -17,8 +17,12 @@ The image holds code only. Volumes (bind mounts):
 |---|---|---|---|
 | `./models/bge-m3` | `/app/models/bge-m3` | read-only | BAAI/bge-m3 files (`config.json`, `pytorch_model.bin`, tokenizer, ...) ~2.3 GB |
 | `./data` | `/app/data` | read-write | Chroma index (`data/chroma`) |
-| `./state` | `/app/state` | read-write | `state.db` (SQLite WAL: history, bot on/off, pauses, processed mids) |
+| `./state` | `/app/state` | read-write | `state.db` (SQLite WAL: history, bot on/off, pauses, processed mids, conversation state) |
+| `./config` | `/app/config` | read-only | `shop_info.md`, `knowledge/*.md`, prompts, `models.yaml` (P1: edit on the host, then `docker compose restart app`) |
 | `$INGEST_INPUT_DIR` | `/app/input` | read-only, ingest only | product file (`$INGEST_INPUT_FILE`) |
+
+**VPS minimum: 2 vCPU / 4 GB RAM** (bge-m3 on CPU ≈ 2.6 GB resident; one query embedding ≈ 0.1–0.3 s on 2 vCPU;
+the LLM runs remotely). 8 GB RAM is comfortable if ingest runs on the same host while the app is up.
 
 Host needs: Docker + compose v2, disk for the image (CPU build ≈ 2.3 GB, CUDA build ≈ 6.5 GB), ~4 GB RAM for the
 app (bge-m3 ≈ 2.6 GB), outbound HTTPS to the LLM API (OpenRouter by default), `graph.facebook.com` and Cloudflare.
@@ -41,7 +45,14 @@ app (bge-m3 ≈ 2.6 GB), outbound HTTPS to the LLM API (OpenRouter by default), 
 | `GLM_MODEL` | no | overrides `llm.providers.glm.model` in `config/models.yaml` |
 | `LLM_ACTIVE` | no | `openrouter`, `glm` or `local`; default `llm.active` in `config/models.yaml` (`openrouter`) |
 | `OLLAMA_BASE_URL`, `OLLAMA_MODEL` | local only | e.g. `http://ollama:11434` |
-| `HANDOFF_PAUSE_MINUTES` | no | pause after "gặp nhân viên" or an admin reply (default 60) |
+| `LLM_ROUTER_MODE` | no | intent router: `auto` (model only when rules are unsure, default), `always`, `off` |
+| `LLM_ANSWER_FORMAT` | no | `json` (default: model picks products, code renders their facts) or `text` (legacy prose) |
+| `HANDOFF_PAUSE_MINUTES` | no | pause after "gặp nhân viên" or an admin reply (default 60); after it, an unanswered customer gets "nhân viên chưa kịp phản hồi, em hỗ trợ trước nha" and the bot continues |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | no | staff alerts (hand-off, order, wholesale, unlisted price) to a Telegram chat. Without both, nothing is sent and the bot never says "em đã báo nhân viên" |
+| `PAGE_INBOX_URL` | no | link to the Page inbox, put in every staff alert |
+| `NOTIFY_REPEAT_HOURS` | no | order / wholesale / price alerts at most once per customer and intent in this window (default 6) |
+| `SHOP_INFO_PATH`, `KNOWLEDGE_DIR` | no | default `config/shop_info.md`, `config/knowledge` |
+| `PRICE_SHEET_PATH` | no (ingest) | shop price / colour / stock sheet merged at ingest, e.g. `/app/data/input/price_sheet.csv` |
 | `LOG_LEVEL`, `LOG_HASH_SALT` | no | logs are JSON; sender ids are hashed with the salt — set a random salt |
 | `APP_IMAGE`, `APP_TAG` | yes | image name and tag; **use a unique tag per release** (git sha) for rollback |
 | `APP_PORT` | no | host port (default 8000) |
@@ -138,10 +149,36 @@ running app keeps a handle to the old one.
 6. **Turn off Page automations** (Meta Business Suite → Inbox → Automations: instant reply, away message,
    FAQ, other inbox apps). Their messages arrive as echoes without our tag and **pause the bot** for that customer.
 
+## 5b. Shop content the owner maintains (P1)
+
+| What | Where | After a change |
+|---|---|---|
+| Shop facts: address, hotline, staff hours, shipping times / fees, COD, warranty, returns, wholesale, creator | `config/shop_info.md` (source of truth; a line marked "(chưa có)" makes the bot say it has no information and offer staff) | `docker compose restart app` |
+| General advice: materials, sizes, anti-break, TSA, brands, colours, care | `config/knowledge/*.md` (each file starts "Trạng thái: cần chủ shop duyệt" until reviewed) | `docker compose restart app` |
+| Prices, colours, stock, notes per model / size | `data/input/price_sheet.csv` from `data/input/price_sheet_template.csv` (`sku,name,size,price,colors,in_stock,note`) | dry run, then re-ingest + restart (below) |
+
+Price sheet:
+```sh
+python -m pipelines.price_sheet data/input/price_sheet.csv --data <products.json>   # dry run: updated / unmatched rows
+# Docker: PRICE_SHEET_PATH=/app/data/input/price_sheet.csv in .env, then
+docker compose run --rm ingest && docker compose restart app
+```
+Rows that match no product, or several product lines, are listed and skipped. The bot states stock ("còn hàng") only
+for products whose sheet row says so; everything else stays "nhân viên kiểm tra giúp".
+
 ## 6. Operating the handoff
 
 - Customer types "gặp nhân viên" (or the quick reply) → bot replies once and stays silent for that customer for
-  `HANDOFF_PAUSE_MINUTES`. "dừng bot" turns it off for that customer until "bật bot".
+  `HANDOFF_PAUSE_MINUTES`. "dừng bot" turns it off for that customer until "bật bot". The reply depends on reality:
+  - Telegram alert delivered and staff on shift (hours from `shop_info.md`, Vietnam time) → "em đã báo nhân viên";
+  - no Telegram configured, or the alert failed → "nhân viên sẽ đọc tin và trả lời sớm nhất" (never "đã báo");
+  - outside staff hours → "nhân viên trực từ 8h sáng ... gọi hotline ...".
+- Orders, wholesale and unlisted-price questions also send an alert (once per customer and intent per
+  `NOTIFY_REPEAT_HOURS`); the bot keeps answering.
+- Pause ran out and no staff reply came → the next customer message gets "nhân viên chưa kịp phản hồi, em hỗ trợ
+  trước nha" and the bot answers.
+- Telegram setup: create a bot with @BotFather (token), add it to the staff group, send a message there, read the
+  group's chat id from `https://api.telegram.org/bot<token>/getUpdates`, put both into `.env`, restart.
 - Any staff reply from Page Inbox pauses the bot for that customer for `HANDOFF_PAUSE_MINUTES` (each reply restarts
   the timer). Staff can hand back early by sending `#bot on` (the customer sees that message).
 - Customer messages during a pause are stored and visible to the bot later as history.
